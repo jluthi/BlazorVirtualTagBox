@@ -6,7 +6,11 @@ Project: *BlazorVirtualTagBox.csproj*
 
 Target Framework: *.NET 10+*
 
-GitHub Repository: [BlazorVirtualTagBox](https://github.com/jluthi/BlazorVirtualTagBox)
+[NuGet Package Available!](https://www.nuget.org/packages/BlazorVirtualTagBox)
+
+If viewing from NuGet, GitHub Respository can be found [here](https://github.com/jluthi/BlazorVirtualTagBox).
+
+> NuGet has a basic README rendering engine - hence the alarming red text in places. For the full README experience, please visit the GitHub repository linked above.
 
 ## 💫 Key Features
 
