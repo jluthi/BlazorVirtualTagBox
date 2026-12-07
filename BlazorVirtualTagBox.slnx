@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="examples/BlazorVirtualTagBox.Demo/BlazorVirtualTagBox.Demo.csproj" />
+  <Project Path="src/BlazorVirtualTagBox/BlazorVirtualTagBox.csproj" />
+</Solution>

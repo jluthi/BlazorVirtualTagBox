@@ -1,0 +1,271 @@
+﻿@page "/"
+
+@rendermode InteractiveServer
+
+@using BlazorVirtualTagBox
+
+<PageTitle>Virtual Tag Box Demo</PageTitle>
+
+<h3>Blazor <strong>Virtual</strong> Tag Box Demo</h3>
+
+<p class="text-muted">
+    This demo showcases the <code>VirtualTagBox</code> component with a large list of items.
+</p>
+
+<div class="d-flex flex-column gap-3" style="max-width: 700px;">
+    <div>
+        <div class="text-muted">The <code>VirtualTagBox</code> component is optimized for large item collections by virtualizing dropdown rendering, reducing the number of <b>HTML DOM</b> elements created at once and improving UI responsiveness. This demo exposes several API options that let you configure selection, item creation and editing, interaction states, and display behavior.</div>
+    </div>
+
+    @* Hidden first render: only used to read the component's default parameter values into the option checkboxes (see OnAfterRender). *@
+    @if (!_optionsInitialized)
+    {
+        <div class="d-none">
+            <VirtualTagBox
+                @ref="_supplyTagBox"
+                TItem="SupplyItem"
+                ValueProperty="x => x.Id"
+                DisplayProperty="x => x.Name"
+                Tags="@_supplyItems"
+                SelectedTags="@_selectedSupplyItems"
+                Width="640px"
+                DropdownHeight="320px"
+                SearchDelay="250"
+                NewItemsDividerPosition="@_supplyNewItemsDividerPosition"
+                Placeholder="Add supplies to the request..."
+                SelectedTagsChanged="@((x) => OnSelectedTagsChanged(x))"
+                SelectedTagsAdding="OnSelectedTagsAdding"
+                SelectedTagsAdded="OnSelectedTagsAdded"
+                SelectedTagsEditing="OnSelectedTagsEditing"
+                SelectedTagsEdited="OnSelectedTagsEdited" />
+        </div>
+    }
+
+    @* Options panel: each control is bound to a field that is passed to the component below. *@
+    @if (_optionsInitialized)
+    {
+        <div class="card card-body bg-light-subtle border-0">
+            <div class="fw-semibold mb-2">Options</div>
+            <div class="row g-2">
+                <div class="col-sm-6 col-lg-4">
+                    <div class="form-check">
+                        <input id="supply-allowmultiple" class="form-check-input" type="checkbox" @bind="SupplyAllowMultiple" />
+                        <label class="form-check-label" for="supply-allowmultiple">AllowMultiple</label>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-lg-4">
+                    <div class="form-check">
+                        <input id="supply-disabled" class="form-check-input" type="checkbox" @bind="_supplyDisabled" />
+                        <label class="form-check-label" for="supply-disabled">Disabled</label>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-lg-4">
+                    <div class="form-check">
+                        <input id="supply-readonly" class="form-check-input" type="checkbox" @bind="_supplyReadOnly" />
+                        <label class="form-check-label" for="supply-readonly">ReadOnly</label>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-lg-4">
+                    <div class="form-check">
+                        <input id="supply-allownew" class="form-check-input" type="checkbox" @bind="_supplyAllowNew" />
+                        <label class="form-check-label" for="supply-allownew">AllowNew</label>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-lg-4">
+                    <div class="form-check">
+                        <input id="supply-allowedit" class="form-check-input" type="checkbox" @bind="_supplyAllowEdit" />
+                        <label class="form-check-label" for="supply-allowedit">AllowEdit</label>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-lg-4">
+                    <div class="form-check">
+                        <input id="supply-shownewtagbadge" class="form-check-input" type="checkbox" @bind="_supplyShowNewTagBadge" />
+                        <label class="form-check-label" for="supply-shownewtagbadge">ShowNewTagBadge</label>
+                    </div>
+                </div>
+                <div class="col-sm-6 col-lg-4">
+                    <label class="form-label mb-1" for="supply-newitemsdividerposition">NewItemsDividerPosition</label>
+                    <select id="supply-newitemsdividerposition" class="form-select form-select-sm" @bind="_supplyNewItemsDividerPosition">
+                        @foreach (var value in Enum.GetValues<NewItemsDividerPosition>())
+                        {
+                            <option value="@value">@value</option>
+                        }
+                    </select>
+                </div>
+                <div class="col-sm-6 col-lg-4">
+                    <label class="form-label mb-1" for="supply-size">Size</label>
+                    <select id="supply-size" class="form-select form-select-sm" @bind="_supplySize">
+                        @foreach (var value in Enum.GetValues<VirtualTagBoxSize>())
+                        {
+                            <option value="@value">@value</option>
+                        }
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        @* The demo component: 1,000 generated items, identified by Id and displayed by Name. *@
+        <VirtualTagBox
+            @ref="_supplyTagBox"
+            TItem="SupplyItem"
+            ValueProperty="x => x.Id"
+            DisplayProperty="x => x.Name"
+            Tags="@_supplyItems"
+            SelectedTags="@_selectedSupplyItems"
+            AllowMultiple="@SupplyAllowMultiple"
+            Width="640px"
+            DropdownHeight="320px"
+            SearchDelay="250"
+            Size="@_supplySize"
+            NewItemsDividerPosition="@_supplyNewItemsDividerPosition"
+            Placeholder="Type here to search (or press enter to add new)..."
+            Disabled="@_supplyDisabled"
+            ReadOnly="@_supplyReadOnly"
+            AllowNew="@_supplyAllowNew"
+            AllowEdit="@_supplyAllowEdit"
+            ShowNewTagBadge="@_supplyShowNewTagBadge"
+            SelectedTagsChanged="@((x) => OnSelectedTagsChanged(x))"
+            SelectedTagsAdding="OnSelectedTagsAdding"
+            SelectedTagsAdded="OnSelectedTagsAdded"
+            SelectedTagsEditing="OnSelectedTagsEditing"
+            SelectedTagsEdited="OnSelectedTagsEdited" />
+    }
+</div>
+
+@code {
+    // Source list for the dropdown. Newly created supplies get ids from _nextSupplyItemId, which starts above the generated range.
+    private readonly List<SupplyItem> _supplyItems = CreateSupplyItems();
+    private VirtualTagBox<SupplyItem>? _supplyTagBox;
+
+    private int _nextSupplyItemId = 1_001;
+
+    private List<SupplyItem> _selectedSupplyItems = [];
+
+    // Component option values, bound to the checkboxes and dropdowns above.
+    private bool _optionsInitialized;
+    private bool _supplyAllowMultiple;
+    private bool _supplyAllowNew;
+    private bool _supplyAllowEdit;
+    private bool _supplyShowNewTagBadge;
+    private NewItemsDividerPosition _supplyNewItemsDividerPosition = NewItemsDividerPosition.Bottom;
+    private VirtualTagBoxSize _supplySize = VirtualTagBoxSize.Medium;
+    private bool _supplyReadOnly;
+    private bool _supplyDisabled;
+
+    // Last messages produced by the event handlers, handy for inspecting the event flow.
+    private string _lastSupplyAddMessage = "None";
+    private string _lastSupplyAddedMessage = "None";
+    private string _lastSupplyEditAttemptMessage = "None";
+    private string _lastSupplyEditResultMessage = "None";
+
+    private bool SupplyAllowMultiple
+    {
+        get => _supplyAllowMultiple;
+        set
+        {
+            _supplyAllowMultiple = value;
+
+            // Without AllowMultiple a supply can only appear once, so drop any duplicates already selected.
+            if (!value)
+            {
+                _selectedSupplyItems = _selectedSupplyItems
+                    .GroupBy(x => x.Id)
+                    .Select(x => x.First())
+                    .ToList();
+            }
+        }
+    }
+
+    // After the hidden first render, copy the component's defaults into the option fields and switch to the real UI.
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (!_optionsInitialized && _supplyTagBox is not null)
+        {
+            _supplyAllowMultiple = _supplyTagBox.AllowMultiple;
+            _supplyAllowNew = true; // Override default for demo.
+            _supplyAllowEdit = true; // Override default for demo.
+            _supplyShowNewTagBadge = true; // Override default for demo.
+            _supplyNewItemsDividerPosition = _supplyTagBox.NewItemsDividerPosition;
+            _supplyReadOnly = _supplyTagBox.ReadOnly;
+            _supplyDisabled = _supplyTagBox.Disabled;
+            _optionsInitialized = true;
+            StateHasChanged();
+        }
+    }
+
+    private void OnSelectedTagsChanged(List<SupplyItem> args)
+    {
+        _selectedSupplyItems = args;
+    }
+
+    private void OnSelectedTagsAdding(VirtualTagBox<SupplyItem>.SelectedTagAddingEventArgs<SupplyItem> args)
+    {
+        // Args.Text is only set when the user typed a new supply; assign it a name and a unique id.
+        if (!string.IsNullOrWhiteSpace(args.Text))
+        {
+            args.Item.Name = args.Text;
+            args.Item.Id = _nextSupplyItemId++;
+        }
+
+        // Example validation rule: setting Cancel prevents the add.
+        if (args.Item.Name.StartsWith("x", StringComparison.OrdinalIgnoreCase))
+        {
+            args.Cancel = true;
+            _lastSupplyAddMessage = $"Canceled add for '{args.Item.Name}' because supply names cannot start with x.";
+            return;
+        }
+
+        _lastSupplyAddMessage = string.IsNullOrWhiteSpace(args.Text)
+            ? $"Allowed add for existing '{args.Item.Name}' with id {args.Item.Id}."
+            : $"Allowed add for new supply '{args.Item.Name}' with assigned id {args.Item.Id}.";
+    }
+
+    private void OnSelectedTagsAdded(VirtualTagBox<SupplyItem>.SelectedTagAddedEventArgs<SupplyItem> args)
+    {
+        var requestedCount = _selectedSupplyItems.Count(x => x.Id == args.Item.Id) + 1;
+        _lastSupplyAddedMessage = $"Added '{args.Item.Name}' with id {args.Item.Id}. Requested quantity is now {requestedCount}.";
+    }
+
+    private void OnSelectedTagsEditing(VirtualTagBox<SupplyItem>.SelectedTagEditingEventArgs<SupplyItem> args)
+    {
+        _lastSupplyEditAttemptMessage = $"Editing '{args.OriginalItem.Name}' to '{args.EditedText}'.";
+
+        // Example validation rule: reject empty text or text starting with '!'.
+        if (string.IsNullOrWhiteSpace(args.EditedText) || args.EditedText.StartsWith("!", StringComparison.Ordinal))
+        {
+            args.Cancel = true;
+            _lastSupplyEditResultMessage = $"Canceled edit to '{args.EditedText}'.";
+            return;
+        }
+
+        // EditedItem is a copy of the original; apply the new name to it.
+        args.EditedItem.Name = args.EditedText;
+    }
+
+    private void OnSelectedTagsEdited(VirtualTagBox<SupplyItem>.SelectedTagEditedEventArgs<SupplyItem> args)
+    {
+        _lastSupplyEditResultMessage = $"Edited '{args.OriginalItem.Name}' to '{args.EditedItem.Name}'.";
+    }
+
+    // Demo item type. Public parameterless construction lets the component create and clone items itself.
+    public class SupplyItem
+    {
+        public int Id { get; set; }
+        public string Name { get; set; }
+        public string Category { get; set; }
+    }
+
+    // Generates 1,000 items so the virtualization is noticeable.
+    private static List<SupplyItem> CreateSupplyItems()
+    {
+        return Enumerable.Range(1, 1_000)
+            .Select(index => new SupplyItem
+            {
+                Id = index,
+                Name = $"Item{index}",
+                Category = "Generated"
+            })
+            .ToList();
+    }
+   
+}

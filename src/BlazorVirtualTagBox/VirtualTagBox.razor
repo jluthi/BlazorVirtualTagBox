@@ -1,0 +1,2882 @@
+﻿@namespace BlazorVirtualTagBox
+@using Microsoft.AspNetCore.Components.Web
+@using Microsoft.AspNetCore.Components.Web.Virtualization
+@using Microsoft.JSInterop
+@using System.Linq.Expressions
+@using Microsoft.AspNetCore.Components.Forms
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+@typeparam TItem
+
+<div class="@RootCssClass" style="width:@Width;--vtb-row-height:@(EffectiveRowHeight)px;" @ref="_hostRef">
+    <div class="@InputCssClass" @onclick="OnInputClickAsync">
+        <div class="vtb-chips" role="group" aria-label="@GetSelectedGroupLabel()">
+            @if (SelectedTags.Count > 0)
+            {
+                @if (AllowMultiple)
+                {
+                    @foreach (var grp in SelectedTags.GroupBy(GetUniqueKey))
+                    {
+                        var first = grp.First();
+                        var text = GetText(first);
+                        var count = grp.Count();
+                        var isAddedTag = IsAddedTag(first);
+                        var keyboardChipHighlighted = Equals(_keyboardChipKey, GetUniqueKey(first));
+
+                        <span class="vtb-chip @(keyboardChipHighlighted ? "vtb-chip-keyboard" : string.Empty)"
+                              title="@text"
+                              @onclick:stopPropagation="true"
+                              @onclick="@(() => OnChipClickAsync(first))">
+                            @if (IsEditingChip(first))
+                            {
+                                <input class="vtb-chip-edit"
+                                       @bind-value="_editingChipText"
+                                       @bind-value:event="oninput"
+                                        style="@GetChipEditStyle()"
+                                       readonly="@ReadOnly"
+                                       disabled="@Disabled"
+                                       @ref="_chipEditRef"
+                                       @onclick:stopPropagation="true"
+                                       @onkeydown="(KeyboardEventArgs e) => OnChipEditKeyDownAsync(first, e)"
+                                       @onblur="@(() => OnChipEditBlurAsync(first))" />
+                            }
+                            else
+                            {
+                                <span class="vtb-chip-text">@text</span>
+                            }
+
+                            @if (ShouldShowNewTagBadge() && isAddedTag)
+                            {
+                                <span class="vtb-chip-badge" aria-label="@GetNormalizedNewLabel()">@GetNormalizedNewLabel()</span>
+                            }
+
+                            @if (count > 1)
+                            {
+                                <span class="vtb-chip-count">(@(count)x)</span>
+                            }
+                            <button type="button"
+                                    class="vtb-chip-remove"
+                                    title="@Lbl.RemoveOne"
+                                    aria-label="@FormatLabel(Lbl.RemoveOneItem, text)"
+                                    disabled="@(Disabled || ReadOnly)"
+                                    @onclick:stopPropagation="true"
+                                    @onclick="@(() => RemoveSelectedAsync(first))">
+                                <span class="vtb-chip-remove-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></span>
+                            </button>
+                        </span>
+                    }
+                }
+                else
+                {
+                    @foreach (var item in SelectedTags)
+                    {
+                        var text = GetText(item);
+                        var isAddedTag = IsAddedTag(item);
+                        var keyboardChipHighlighted = Equals(_keyboardChipKey, GetUniqueKey(item));
+
+                        <span class="vtb-chip @(keyboardChipHighlighted ? "vtb-chip-keyboard" : string.Empty)"
+                              title="@text"
+                              @onclick:stopPropagation="true"
+                              @onclick="@(() => OnChipClickAsync(item))">
+                            @if (IsEditingChip(item))
+                            {
+                                <input class="vtb-chip-edit"
+                                       @bind-value="_editingChipText"
+                                       @bind-value:event="oninput"
+                                        style="@GetChipEditStyle()"
+                                       readonly="@ReadOnly"
+                                       disabled="@Disabled"
+                                       @ref="_chipEditRef"
+                                       @onclick:stopPropagation="true"
+                                       @onkeydown="(KeyboardEventArgs e) => OnChipEditKeyDownAsync(item, e)"
+                                       @onblur="@(() => OnChipEditBlurAsync(item))" />
+                            }
+                            else
+                            {
+                                <span class="vtb-chip-text">@text</span>
+                            }
+
+                            @if (ShouldShowNewTagBadge() && isAddedTag)
+                            {
+                                <span class="vtb-chip-badge" aria-label="@GetNormalizedNewLabel()">@GetNormalizedNewLabel()</span>
+                            }
+
+                            <button type="button"
+                                    class="vtb-chip-remove"
+                                    title="@Lbl.Remove"
+                                    aria-label="@FormatLabel(Lbl.RemoveItem, text)"
+                                    disabled="@(Disabled || ReadOnly)"
+                                    @onclick:stopPropagation="true"
+                                    @onclick="@(() => RemoveSelectedAsync(item))">
+                                <span class="vtb-chip-remove-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></span>
+                            </button>
+                        </span>
+                    }
+                }
+            }
+
+           
+                <input class="vtb-inline-input"
+                       type="text"
+                       role="combobox"
+                       aria-haspopup="listbox"
+                       aria-autocomplete="list"
+                       aria-label="@GetInputAriaLabel()"
+                       aria-expanded="@(IsListboxVisible() ? "true" : "false")"
+                       aria-invalid="@(IsInvalid ? "true" : null)"
+                       aria-describedby="@AriaDescribedBy"
+                       aria-controls="@ListboxId"
+                       aria-activedescendant="@GetActiveDescendantId()"
+                       aria-disabled="@(Disabled ? "true" : null)"
+                       aria-readonly="@(ReadOnly ? "true" : null)"
+                       autocomplete="off"
+                       placeholder="@(SelectedTags.Count == 0 ? Placeholder : string.Empty)"
+                       @oninput="OnInlineInputChanged"
+                        readonly="@ReadOnly"
+                        disabled="@Disabled"
+                       @ref="_searchRef"
+                       @onclick:stopPropagation="true"
+                       @onfocus="OnInlineInputFocusAsync"
+                       @onblur="OnInlineInputBlurAsync"
+                       @onkeydown="OnInlineInputKeyDown" />
+           
+        </div>
+
+        @if (SelectedTags.Count > 0)
+        {
+            <button type="button"
+                    class="vtb-clear"
+                    title="@Lbl.ClearAll"
+                    aria-label="@Lbl.ClearAll"
+                    disabled="@(Disabled || ReadOnly)"
+                    @onclick:stopPropagation="true"
+                    @onclick="ClearAllAsync">
+                <span class="vtb-clear-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></span>
+            </button>
+        }
+
+        <span class="vtb-caret vtb-caret-icon"
+              aria-hidden="true"
+              @onclick:stopPropagation="true"
+              @onclick="ToggleOpen"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><path d="M7.41 8.59 12 13.17l4.59-4.58L18 10l-6 6-6-6z"/></svg></span>
+    </div>
+
+    @if (_isOpen && GetFilteredItems().Count > 0)
+    {
+        <div class="vtb-dropdown"
+             id="@ListboxId"
+             role="listbox"
+             aria-label="@GetInputAriaLabel()"
+             aria-multiselectable="@(AllowMultiple ? "true" : "false")"
+             style="max-height:@DropdownHeight; height:@DropdownHeight"
+             tabindex="0"
+             @ref="_dropdownRef"
+             @onkeydown="OnDropdownKeyDown"
+             @onscroll="OnDropdownScrollAsync">
+            <Virtualize @ref="_virtualize"
+                        ItemsProvider="ProvideItems"
+                        Context="item"
+                        ItemSize="@EffectiveRowHeight"
+                        OverscanCount="10">
+                <ItemContent>
+                    @{
+                        var key = GetUniqueKey(item);
+                        var selectedCount = AllowMultiple ? SelectedTags.Count(i => Equals(GetUniqueKey(i), key)) : (GetSelectedSet().Contains(key) ? 1 : 0);
+                        var selected = selectedCount > 0;
+                        var keyboardHighlighted = IsKeyboardHighlightedRow(item);
+                        var sectionDividerCssClass = GetSectionDividerCssClass(item);
+                    }
+
+                    <div class="vtb-row @(selected ? "selected" : "") @(keyboardHighlighted ? "vtb-row-keyboard" : string.Empty) @sectionDividerCssClass"
+                         id="@GetOptionId(key)"
+                         role="option"
+                         aria-selected="@(selected ? "true" : "false")"
+                         tabindex="0"
+                         data-vtb-item="@GetText(item)"
+                         data-vtb-key="@key"
+                         data-vtb-divider-text="@GetSectionDividerText(item)"
+                         @onfocus="@(() => OnRowFocus(item))"
+                         @onclick="@(() => OnRowClickAsync(item))"
+                         @onmousedown="@((MouseEventArgs _) => OnRowMouseDownAsync(item))"
+                          @oncontextmenu="@((MouseEventArgs _) => OnRowContextMenuAsync(item))"
+                          @oncontextmenu:preventDefault="true"
+                          @oncontextmenu:stopPropagation="true">
+                        <span class="vtb-row-text">@RenderHighlighted(GetText(item))</span>
+
+                        @if (AllowMultiple && selectedCount > 0)
+                        {
+                            <span class="vtb-row-tail"
+                                  @onclick:stopPropagation="true"
+                                  @ondblclick:stopPropagation="true"
+                                  @oncontextmenu:stopPropagation="true"
+                                  @oncontextmenu:preventDefault="true">
+                                <span class="vtb-row-actions">
+                                    <button type="button"
+                                            class="vtb-row-action"
+                                            title="@Lbl.RemoveOne"
+                                            aria-label="@Lbl.RemoveOne"
+                                             disabled="@(Disabled || ReadOnly)"
+                                            @onclick="@(() => RemoveOneAsync(item))">
+                                        <span class="vtb-row-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><path d="M19 13H5v-2h14v2z"/></svg></span>
+                                    </button>
+
+                                    <input class="vtb-row-count"
+                                            type="text"
+                                            inputmode="numeric"
+                                            pattern="[0-9]*"
+                                            value="@GetCountEditText(item, selectedCount)"
+                                            title="@Lbl.Count"
+                                            aria-label="@FormatLabel(Lbl.Count, GetText(item))"
+                                             readonly="@ReadOnly"
+                                             disabled="@Disabled"
+                                            @onmousedown:stopPropagation="true"
+                                            @onclick:stopPropagation="true"
+                                            @ondblclick:stopPropagation="true"
+                                            @oncontextmenu:stopPropagation="true"
+                                            @oncontextmenu:preventDefault="true"
+                                            @onkeydown="(KeyboardEventArgs e) => OnCountKeyDownAsync(item, e)"
+                                            @onkeydown:stopPropagation="true"
+                                            @onfocus="@(() => OnCountFocusAsync(item, selectedCount))"
+                                            @oninput="(ChangeEventArgs e) => OnCountInputChangedAsync(item, e.Value?.ToString())"
+                                            @onblur="@(() => OnCountBlurAsync(item))" />
+
+                                    <span class="vtb-row-count-x" aria-hidden="true">x</span>
+
+                                    <button type="button"
+                                            class="vtb-row-action"
+                                            title="@Lbl.AddOne"
+                                            aria-label="@Lbl.AddOne"
+                                             disabled="@(Disabled || ReadOnly)"
+                                            @onclick="@(() => AddOneAsync(item))">
+                                        <span class="vtb-row-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg></span>
+                                    </button>
+                                </span>
+
+                                <button type="button"
+                                        class="vtb-row-action"
+                                        title="@Lbl.Clear"
+                                        aria-label="@Lbl.Clear"
+                                         disabled="@(Disabled || ReadOnly)"
+                                        @onclick="@(() => ClearItemAsync(item))">
+                                    <span class="vtb-row-action-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="1em" height="1em" fill="currentColor" aria-hidden="true" focusable="false"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg></span>
+                                </button>
+                            </span>
+                        }
+                    </div>
+                </ItemContent>
+            </Virtualize>
+        </div>
+    }
+    else if (_isOpen && !Disabled)
+    {
+        <div class="vtb-dropdown vtb-dropdown-empty" role="status" aria-live="polite">
+            @GetEmptyMessage()
+        </div>
+    }
+</div>
+
+<script>
+    // vtb helpers (inline script version)
+    // - registerOutsidePointerDown(hostElement, dotNetRef)
+    // plus count-input helpers used only when AllowMultiple is enabled
+    // - autosizeCountInputsUnder(hostElement)
+    // - autosizeActiveCountInput()
+    // - selectAllActiveCountInput()
+    // - blurActiveCountInput()
+    // - getHighlightedItemUnder(hostElement)
+
+    window.BlazorVirtualTagBox ??= {};
+
+    window.BlazorVirtualTagBox.registerOutsidePointerDown = (hostElement, dotNetRef) => {
+        const handler = (ev) => {
+            if (hostElement && hostElement.contains(ev.target)) return;
+            dotNetRef.invokeMethodAsync("CloseFromOutsidePointerDown");
+        };
+
+        document.addEventListener("pointerdown", handler, true);
+
+        return {
+            dispose: () => document.removeEventListener("pointerdown", handler, true)
+        };
+    };
+
+    (() => {
+        let measurer = null;
+
+        function getMeasurer() {
+            if (measurer) return measurer;
+            const span = document.createElement("span");
+            span.style.position = "absolute";
+            span.style.visibility = "hidden";
+            span.style.whiteSpace = "pre";
+            span.style.left = "-99999px";
+            span.style.top = "-99999px";
+            document.body.appendChild(span);
+            measurer = span;
+            return span;
+        }
+
+        function autosizeInputToValue(input) {
+            if (!input) return;
+
+            const span = getMeasurer();
+            const cs = window.getComputedStyle(input);
+
+            span.style.font = cs.font;
+            span.style.letterSpacing = cs.letterSpacing;
+
+            const value = (input.value ?? "").toString();
+            span.textContent = value.length > 0 ? value : "0";
+
+            const extra =
+                parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) +
+                parseFloat(cs.borderLeftWidth) + parseFloat(cs.borderRightWidth) +
+                6;
+
+            const w = Math.ceil(span.getBoundingClientRect().width + extra);
+
+            const min = 28;
+            const max = 90;
+
+            input.style.width = `${Math.max(min, Math.min(max, w))}px`;
+        }
+
+        window.BlazorVirtualTagBox.autosizeActiveCountInput = () => {
+            const el = document.activeElement;
+            if (!el) return;
+
+            if (el.tagName === "INPUT" && el.classList.contains("vtb-row-count")) {
+                autosizeInputToValue(el);
+            }
+        };
+
+        window.BlazorVirtualTagBox.autosizeCountInputsUnder = (hostElement) => {
+            if (!hostElement) return;
+
+            const inputs = hostElement.querySelectorAll("input.vtb-row-count");
+            for (const input of inputs) {
+                autosizeInputToValue(input);
+            }
+        };
+
+        window.BlazorVirtualTagBox.selectAllActiveCountInput = () => {
+            const el = document.activeElement;
+            if (!el) return;
+
+            if (el.tagName === "INPUT" && el.classList.contains("vtb-row-count")) {
+                requestAnimationFrame(() => el.select());
+            }
+        };
+
+        window.BlazorVirtualTagBox.blurActiveCountInput = () => {
+            const el = document.activeElement;
+            if (!el) return;
+
+            if (el.tagName === "INPUT" && el.classList.contains("vtb-row-count")) {
+                el.blur();
+            }
+        };
+
+        window.BlazorVirtualTagBox.getHighlightedItemUnder = (hostElement) => {
+            const active = document.activeElement;
+            if (!hostElement || !hostElement.contains(active)) return null;
+
+            // If focus is inside a row, walk up to the row element
+            const row = active.closest?.(".vtb-row");
+            if (!row) return null;
+
+            return row.getAttribute("data-vtb-item");
+        };
+
+    })();
+
+    window.BlazorVirtualTagBox.autosizeCountInputsUnderDeferred = (hostElement) => {
+        if (!hostElement) return;
+
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                window.BlazorVirtualTagBox.autosizeCountInputsUnder(hostElement);
+            });
+        });
+    };
+
+    window.BlazorVirtualTagBox.findRowForItem = (hostElement, item) => {
+        if (!hostElement) return null;
+
+        for (const row of hostElement.querySelectorAll(".vtb-row")) {
+            if (row.getAttribute("data-vtb-item") === item) {
+                return row;
+            }
+        }
+
+        return null;
+    };
+
+    window.BlazorVirtualTagBox.findRowForKey = (hostElement, key) => {
+        if (!hostElement) return null;
+
+        const keyText = key == null ? "" : key.toString();
+
+        for (const row of hostElement.querySelectorAll(".vtb-row")) {
+            if (row.getAttribute("data-vtb-key") === keyText) {
+                return row;
+            }
+        }
+
+        return null;
+    };
+
+    window.BlazorVirtualTagBox.focusRowForItem = (hostElement, item) => {
+        const row = window.BlazorVirtualTagBox.findRowForItem(hostElement, item);
+        if (!row) return false;
+
+        row.focus();
+        return true;
+    };
+
+    window.BlazorVirtualTagBox.registerEnterCommit = (input, dotNetRef) => {
+        if (!input) return { dispose: () => { } };
+
+        const handler = (ev) => {
+            if (ev.key !== "Enter" || ev.isComposing || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+            if (input.readOnly || input.disabled) return;
+
+            const value = input.value ?? "";
+            input.value = "";
+            dotNetRef.invokeMethodAsync("CommitFromEnter", value);
+        };
+
+        input.addEventListener("keydown", handler);
+
+        return {
+            dispose: () => input.removeEventListener("keydown", handler)
+        };
+    };
+
+    window.BlazorVirtualTagBox.setInputValue = (input, value) => {
+        if (input) input.value = value ?? "";
+    };
+
+    window.BlazorVirtualTagBox.scrollDropdownToItem = (hostElement, dropdownElement, item, itemKey, itemIndex, itemSize) => {
+        if (!dropdownElement) return false;
+        if (!Number.isFinite(itemIndex) || itemIndex < 0) return false;
+        if (!Number.isFinite(itemSize) || itemSize <= 0) return false;
+
+        const token = {};
+        dropdownElement.__vtbScrollToken = token;
+
+        return new Promise(resolve => {
+            const started = performance.now();
+
+            const step = () => {
+                if (dropdownElement.__vtbScrollToken !== token) { resolve(true); return; }
+
+                const row = window.BlazorVirtualTagBox.findRowForKey(hostElement, itemKey)
+                    ?? window.BlazorVirtualTagBox.findRowForItem(hostElement, item);
+
+                if (row) {
+                    const rowRect = row.getBoundingClientRect();
+                    const dropdownRect = dropdownElement.getBoundingClientRect();
+
+                    if (rowRect.top >= dropdownRect.top && rowRect.bottom <= dropdownRect.bottom) {
+                        resolve(true);
+                        return;
+                    }
+
+                    if (rowRect.bottom > dropdownRect.bottom)
+                        dropdownElement.scrollTop += rowRect.bottom - dropdownRect.bottom;
+                    else
+                        dropdownElement.scrollTop -= dropdownRect.top - rowRect.top;
+                }
+                else {
+                    dropdownElement.scrollTop = Math.max(0, (itemIndex + 1) * itemSize - dropdownElement.clientHeight);
+                }
+
+                if (performance.now() - started > 1500) { resolve(false); return; }
+                requestAnimationFrame(step);
+            };
+
+            step();
+        });
+    };
+
+    window.BlazorVirtualTagBox.focusAndSelectInput = (input) => {
+        if (!input) return;
+
+        requestAnimationFrame(() => {
+            input.focus();
+            input.select?.();
+        });
+    };
+
+    window.BlazorVirtualTagBox.getInputValue = (input) => {
+        if (!input) return "";
+        return (input.value ?? "").toString();
+    };
+
+    window.BlazorVirtualTagBox.isFocusWithin = (hostElement) => {
+        const active = document.activeElement;
+        return !!(hostElement && active && hostElement.contains(active));
+    };
+
+    window.BlazorVirtualTagBox.focusCountInputForItem = (hostElement, item) => {
+        const row = window.BlazorVirtualTagBox.findRowForItem(hostElement, item);
+        if (!row) return false;
+
+        const tail = row.querySelector('.vtb-row-tail');
+        if (!tail) return false;
+
+        const actions = tail.querySelector(".vtb-row-actions");
+        if (!actions) return false;
+
+        const input = actions.querySelector(".vtb-row-count");
+        if (!input) return false;
+
+        requestAnimationFrame(() => {
+            input.focus();
+            input.select?.();
+        });
+
+        return true;
+    };
+
+    window.BlazorVirtualTagBox.scrollDropdownToBottom = (dropdownElement) => {
+        if (!dropdownElement) return;
+
+        requestAnimationFrame(() => {
+            dropdownElement.scrollTop = dropdownElement.scrollHeight;
+        });
+    };
+</script>
+
+@code {
+    /// <summary>
+    /// Event data raised before an item is added to the selection. Set <see cref="Cancel"/> to prevent the add.
+    /// </summary>
+    public sealed class SelectedTagAddingEventArgs<T>
+    {
+        /// <summary>
+        /// Creates the event data.
+        /// </summary>
+        public SelectedTagAddingEventArgs(T item, string? text = null)
+        {
+            Item = item;
+            Text = text;
+        }
+
+        /// <summary>
+        /// The item about to be added.
+        /// </summary>
+        public T Item { get; }
+
+        /// <summary>
+        /// The text the user typed when a new item is being created; otherwise <c>null</c>.
+        /// </summary>
+        public string? Text { get; }
+
+        /// <summary>
+        /// Set to <c>true</c> to cancel the add.
+        /// </summary>
+        public bool Cancel { get; set; }
+    }
+
+    /// <summary>
+    /// Event data raised after an item has been added to the selection.
+    /// </summary>
+    public sealed class SelectedTagAddedEventArgs<T>
+    {
+        /// <summary>
+        /// Creates the event data.
+        /// </summary>
+        public SelectedTagAddedEventArgs(T item)
+        {
+            Item = item;
+        }
+
+        /// <summary>
+        /// The item that was added.
+        /// </summary>
+        public T Item { get; }
+    }
+
+    /// <summary>
+    /// Event data raised before an item is removed from the selection. Set <see cref="Cancel"/> to prevent the removal.
+    /// </summary>
+    public sealed class SelectedTagRemovingEventArgs<T>
+    {
+        /// <summary>
+        /// Creates the event data.
+        /// </summary>
+        public SelectedTagRemovingEventArgs(T item)
+        {
+            Item = item;
+        }
+
+        /// <summary>
+        /// The item about to be removed.
+        /// </summary>
+        public T Item { get; }
+
+        /// <summary>
+        /// Set to <c>true</c> to cancel the removal.
+        /// </summary>
+        public bool Cancel { get; set; }
+    }
+
+    /// <summary>
+    /// Event data raised after an item has been removed from the selection.
+    /// </summary>
+    public sealed class SelectedTagRemovedEventArgs<T>
+    {
+        /// <summary>
+        /// Creates the event data.
+        /// </summary>
+        public SelectedTagRemovedEventArgs(T item)
+        {
+            Item = item;
+        }
+
+        /// <summary>
+        /// The item that was removed.
+        /// </summary>
+        public T Item { get; }
+    }
+
+    /// <summary>
+    /// Event data raised before a chip edit is committed. Set <see cref="Cancel"/> to discard the edit.
+    /// </summary>
+    public sealed class SelectedTagEditingEventArgs<T>
+    {
+        /// <summary>
+        /// Creates the event data.
+        /// </summary>
+        public SelectedTagEditingEventArgs(T originalItem, T editedItem, string editedText)
+        {
+            OriginalItem = originalItem;
+            EditedItem = editedItem;
+            EditedText = editedText;
+        }
+
+        /// <summary>
+        /// The item before the edit.
+        /// </summary>
+        public T OriginalItem { get; }
+
+        /// <summary>
+        /// The item that will replace the original if the edit is committed.
+        /// </summary>
+        public T EditedItem { get; }
+
+        /// <summary>
+        /// The text entered by the user.
+        /// </summary>
+        public string EditedText { get; }
+
+        /// <summary>
+        /// Set to <c>true</c> to cancel the edit.
+        /// </summary>
+        public bool Cancel { get; set; }
+    }
+
+    /// <summary>
+    /// Event data raised after a chip edit has been committed.
+    /// </summary>
+    public sealed class SelectedTagEditedEventArgs<T>
+    {
+        /// <summary>
+        /// Creates the event data.
+        /// </summary>
+        public SelectedTagEditedEventArgs(T originalItem, T editedItem, string editedText)
+        {
+            OriginalItem = originalItem;
+            EditedItem = editedItem;
+            EditedText = editedText;
+        }
+
+        /// <summary>
+        /// The item before the edit.
+        /// </summary>
+        public T OriginalItem { get; }
+
+        /// <summary>
+        /// The item after the edit.
+        /// </summary>
+        public T EditedItem { get; }
+
+        /// <summary>
+        /// The text entered by the user.
+        /// </summary>
+        public string EditedText { get; }
+    }
+
+    /// <summary>
+    /// The items available for selection in the dropdown. Required.
+    /// </summary>
+    [Parameter, EditorRequired]
+    public IReadOnlyList<TItem> Tags { get; set; } = Array.Empty<TItem>();
+
+    /// <summary>
+    /// The currently selected items (supports <c>@bind-SelectedTags</c>).
+    /// When <see cref="AllowMultiple"/> is <c>true</c> the list may contain duplicates (each click adds another instance).
+    /// </summary>
+    [Parameter]
+    public List<TItem> SelectedTags { get; set; } = [];
+
+    /// <summary>
+    /// Raised when the selection changes. Enables two-way binding of <see cref="SelectedTags"/>.
+    /// </summary>
+    [Parameter]
+    public EventCallback<List<TItem>> SelectedTagsChanged { get; set; }
+
+    /// <summary>
+    /// Raised before an item is added. Set <c>Cancel</c> on the event args to prevent it.
+    /// </summary>
+    [Parameter]
+    public EventCallback<SelectedTagAddingEventArgs<TItem>> SelectedTagsAdding { get; set; }
+
+    /// <summary>
+    /// Raised after an item has been added.
+    /// </summary>
+    [Parameter]
+    public EventCallback<SelectedTagAddedEventArgs<TItem>> SelectedTagsAdded { get; set; }
+
+    /// <summary>
+    /// Raised before an item is removed. Set <c>Cancel</c> on the event args to prevent it.
+    /// </summary>
+    [Parameter]
+    public EventCallback<SelectedTagRemovingEventArgs<TItem>> SelectedTagsRemoving { get; set; }
+
+    /// <summary>
+    /// Raised after an item has been removed.
+    /// </summary>
+    [Parameter]
+    public EventCallback<SelectedTagRemovedEventArgs<TItem>> SelectedTagsRemoved { get; set; }
+
+    /// <summary>
+    /// Raised with the search text once the <see cref="SearchDelay"/> debounce has elapsed (or immediately when the delay is zero).
+    /// </summary>
+    [Parameter]
+    public EventCallback<string> SearchChanged { get; set; }
+
+    /// <summary>
+    /// Raised before a chip edit is committed (requires <see cref="AllowEdit"/>). Set <c>Cancel</c> to discard the edit.
+    /// </summary>
+    [Parameter]
+    public EventCallback<SelectedTagEditingEventArgs<TItem>> SelectedTagsEditing { get; set; }
+
+    /// <summary>
+    /// Raised after a chip edit has been committed.
+    /// </summary>
+    [Parameter]
+    public EventCallback<SelectedTagEditedEventArgs<TItem>> SelectedTagsEdited { get; set; }
+
+    /// <summary>
+    /// Returns the text displayed for an item. When omitted, <c>ToString()</c> or <see cref="ValueProperty"/> is used.
+    /// </summary>
+    [Parameter]
+    public Func<TItem, string>? DisplayProperty { get; set; }
+
+    /// <summary>
+    /// Returns the value that uniquely identifies an item. Used for grouping, de-duplication and as the text fallback.
+    /// </summary>
+    [Parameter]
+    public Func<TItem, object?>? ValueProperty { get; set; }
+
+    /// <summary>
+    /// When <c>true</c>, the same item can be selected several times and a per-item count is shown. Default is <c>false</c>.
+    /// </summary>
+    [Parameter]
+    public bool AllowMultiple { get; set; } = false;
+
+    /// <summary>
+    /// CSS width of the control (for example <c>420px</c> or <c>100%</c>). Default is <c>420px</c>.
+    /// </summary>
+    [Parameter] public string Width { get; set; } = "420px";
+
+    /// <summary>
+    /// CSS height of the dropdown list. Default is <c>260px</c>.
+    /// </summary>
+    [Parameter] public string DropdownHeight { get; set; } = "260px";
+
+    /// <summary>
+    /// Row height in pixels. When <c>null</c>, it is derived from <see cref="Size"/>.
+    /// </summary>
+    [Parameter] public int? RowHeight { get; set; }
+
+    /// <summary>
+    /// Predefined control size. Default is <see cref="VirtualTagBoxSize.Medium"/>.
+    /// </summary>
+    [Parameter] public VirtualTagBoxSize Size { get; set; } = VirtualTagBoxSize.Medium;
+
+    private int EffectiveRowHeight => RowHeight ?? Size switch
+    {
+        VirtualTagBoxSize.Small => 28,
+        VirtualTagBoxSize.Large => 40,
+        _ => 32
+    };
+
+    private string SizeCssClass => Size switch
+    {
+        VirtualTagBoxSize.Small => " vtb-sm",
+        VirtualTagBoxSize.Large => " vtb-lg",
+        _ => " vtb-md"
+    };
+    /// <summary>
+    /// Placeholder text of the search input. Also used as the accessible name when <see cref="AriaLabel"/> is not set.
+    /// </summary>
+    [Parameter] public string Placeholder { get; set; } = "";
+
+    /// <summary>
+    /// Debounce delay in milliseconds before the search filter is applied. Default is 250.
+    /// </summary>
+    [Parameter] public int SearchDelay { get; set; } = 250;
+
+    /// <summary>
+    /// Where the divider between existing and newly added items appears. Default is <see cref="BlazorVirtualTagBox.NewItemsDividerPosition.Bottom"/>.
+    /// </summary>
+    [Parameter] public NewItemsDividerPosition NewItemsDividerPosition { get; set; } = NewItemsDividerPosition.Bottom;
+
+    /// <summary>
+    /// Overrides the divider caption for existing items. Falls back to <see cref="VirtualTagBoxLabels.Existing"/>.
+    /// </summary>
+    [Parameter] public string? ExistingLabel { get; set; }
+
+    /// <summary>
+    /// Overrides the divider caption and badge text for new items. Falls back to <see cref="VirtualTagBoxLabels.New"/>.
+    /// </summary>
+    [Parameter] public string? NewLabel { get; set; }
+
+    /// <summary>
+    /// Custom set of user-facing and screen-reader texts, used for localization. Defaults to English.
+    /// </summary>
+    [Parameter] public VirtualTagBoxLabels? Labels { get; set; }
+
+    /// <summary>
+    /// When <c>true</c>, users can create new items from typed text (see <see cref="CreateItemFromText"/>). Default is <c>false</c>.
+    /// </summary>
+    [Parameter] public bool AllowNew { get; set; } = false;
+
+    /// <summary>
+    /// When <c>true</c>, selected chips can be edited in place. Default is <c>false</c>.
+    /// </summary>
+    [Parameter] public bool AllowEdit { get; set; } = false;
+
+    /// <summary>
+    /// When <c>true</c>, chips of newly added items show a badge. Default is <c>false</c>.
+    /// </summary>
+    [Parameter] public bool ShowNewTagBadge { get; set; } = false;
+
+    /// <summary>
+    /// When <c>true</c>, the selection is visible but cannot be changed. Default is <c>false</c>.
+    /// </summary>
+    [Parameter] public bool ReadOnly { get; set; } = false;
+
+    /// <summary>
+    /// When <c>true</c>, the control is disabled. Default is <c>false</c>.
+    /// </summary>
+    [Parameter] public bool Disabled { get; set; } = false;
+
+    
+    private Virtualize<TItem>? _virtualize;
+    private bool _isOpen;
+    private string _search = string.Empty;  // _search is the raw text in the input;
+    private string _searchFilter = string.Empty; // _searchFilter is the (possibly debounced) text actually used to filter.
+    private CancellationTokenSource? _searchDebounceCts;
+    private readonly string _instanceId = "vtb-" + Guid.NewGuid().ToString("N")[..8];
+    private string ListboxId => _instanceId + "-listbox";
+
+    /// <summary>
+    /// Accessible name of the input. Falls back to <see cref="Placeholder"/>, then <see cref="VirtualTagBoxLabels.DefaultAriaLabel"/>.
+    /// </summary>
+    [Parameter] public string? AriaLabel { get; set; }
+
+    /// <summary>
+    /// Overrides the message shown when there are no items. Falls back to <see cref="VirtualTagBoxLabels.NoData"/>.
+    /// </summary>
+    [Parameter] public string? NoDataText { get; set; }
+
+    /// <summary>
+    /// Overrides the message shown when the search matches nothing. Falls back to <see cref="VirtualTagBoxLabels.NoMatches"/>.
+    /// </summary>
+    [Parameter] public string? NoMatchesText { get; set; }
+
+    /// <summary>
+    /// Overrides the hint shown when a new item can be added. The typed text is appended in quotes.
+    /// </summary>
+    [Parameter] public string? AddNewHintText { get; set; }
+
+    private static readonly VirtualTagBoxLabels DefaultLabels = new();
+    private VirtualTagBoxLabels Lbl => Labels ?? DefaultLabels;
+
+    private static string FormatLabel(string template, string? value)
+        => (template ?? string.Empty).Replace("{0}", value ?? string.Empty);
+
+    private string GetEmptyMessage()
+    {
+        var typed = (_search ?? string.Empty).Trim();
+
+        if (AllowNew && !ReadOnly && typed.Length > 0)
+        {
+            return string.IsNullOrWhiteSpace(AddNewHintText)
+                ? FormatLabel(Lbl.AddNewHint, typed)
+                : $"{AddNewHintText} \"{typed}\"";
+        }
+
+        return GetAllTags().Count == 0
+            ? (string.IsNullOrWhiteSpace(NoDataText) ? Lbl.NoData : NoDataText)
+            : (string.IsNullOrWhiteSpace(NoMatchesText) ? Lbl.NoMatches : NoMatchesText);
+    }
+
+    private string GetInputAriaLabel()
+        => !string.IsNullOrWhiteSpace(AriaLabel)
+            ? AriaLabel!
+            : !string.IsNullOrWhiteSpace(Placeholder) ? Placeholder : Lbl.DefaultAriaLabel;
+
+    private string GetSelectedGroupLabel()
+        => FormatLabel(Lbl.SelectedItems, SelectedTags.Count.ToString());
+
+    private bool IsListboxVisible()
+        => _isOpen && GetFilteredItems().Count > 0;
+
+    private string GetOptionId(object? key)
+        => $"{_instanceId}-opt-{(uint)(key?.ToString() ?? string.Empty).GetHashCode()}";
+
+    private string? GetActiveDescendantId()
+        => _isOpen && _keyboardItemKey is not null ? GetOptionId(_keyboardItemKey) : null;
+
+    // Keyboard navigation state: highlighted dropdown row (index/key/text) and highlighted chip.
+    private int _keyboardIndex;
+    private object? _keyboardItemKey;
+    private object? _keyboardChipKey;
+    private string? _keyboardTag;
+    private ElementReference _dropdownRef;
+    private ElementReference _hostRef;
+    private ElementReference _searchRef;
+
+    private DotNetObjectReference<VirtualTagBox<TItem>>? _dotNetRef;
+    private IJSObjectReference? _outsideClickRegistration;
+
+    private bool _focusSearchOnNextRender;
+    private string? _focusCountInputItemOnNextRender;
+
+    private TItem? _focusedRowItem;
+
+    private bool _isEditingCount;
+    private object? _editingCountKey;
+    private string _editingCountText = string.Empty;
+    private object? _editingChipKey;
+    private string _editingChipText = string.Empty;
+    private ElementReference _chipEditRef;
+    private bool _focusChipEditOnNextRender;
+    // Serializes Enter commits so rapid repeated Enter presses cannot add the same item twice.
+    private readonly SemaphoreSlim _enterCommitSemaphore = new(1, 1);
+    // Scroll requests are queued (current + latest pending) and run after render, because the target row may not exist yet.
+    private ScrollRequest? _scrollRequestPrimary;
+    private ScrollRequest? _scrollRequestSecondary;
+    private bool _isProcessingScrollRequest;
+    // Key of the row that carries the existing/new section divider (see UpdateSectionDividerKey).
+    private bool _hasSectionDividerKey;
+    private object? _sectionDividerKey;
+    // Items created by the user (AllowNew). They are listed with Tags only while they remain selected.
+    private readonly List<TItem> _addedTags = [];
+
+    private string RootCssClass => (Disabled ? "vtb vtb-disabled" : ReadOnly ? "vtb vtb-readonly" : "vtb") + SizeCssClass + GetValidationCssClass();
+    private string InputCssClass => (Disabled ? "vtb-input vtb-input-disabled" : ReadOnly ? "vtb-input vtb-input-readonly" : "vtb-input") + GetValidationCssClass();
+
+    [CascadingParameter] private EditContext? CascadedEditContext { get; set; }
+
+    /// <summary>
+    /// Expression identifying the bound value, used for <c>EditForm</c> validation (usually <c>() =&gt; Model.Tags</c>).
+    /// </summary>
+    [Parameter] public Expression<Func<List<TItem>>>? SelectedTagsExpression { get; set; }
+
+    /// <summary>
+    /// Id(s) of elements that describe the input, rendered as <c>aria-describedby</c>.
+    /// </summary>
+    [Parameter] public string? AriaDescribedBy { get; set; }
+
+    private EditContext? _editContext;
+    private FieldIdentifier _fieldIdentifier;
+    private bool _hasField;
+
+    // Subscribes to the cascading EditContext so validation state changes re-render the control.
+    protected override void OnParametersSet()
+    {
+        if (!ReferenceEquals(_editContext, CascadedEditContext))
+        {
+            DetachEditContext();
+            _editContext = CascadedEditContext;
+
+            if (_editContext is not null)
+                _editContext.OnValidationStateChanged += OnValidationStateChanged;
+        }
+
+        _hasField = false;
+        if (_editContext is not null && SelectedTagsExpression is not null)
+        {
+            _fieldIdentifier = FieldIdentifier.Create(SelectedTagsExpression);
+            _hasField = true;
+        }
+    }
+
+    private void DetachEditContext()
+    {
+        if (_editContext is not null)
+            _editContext.OnValidationStateChanged -= OnValidationStateChanged;
+
+        _editContext = null;
+    }
+
+    private void OnValidationStateChanged(object? sender, ValidationStateChangedEventArgs e)
+        => _ = InvokeAsync(StateHasChanged);
+
+    private bool IsInvalid
+        => _hasField && _editContext is not null && _editContext.GetValidationMessages(_fieldIdentifier).Any();
+
+    private string GetValidationCssClass()
+    {
+        if (!_hasField || _editContext is null)
+            return string.Empty;
+
+        var css = _editContext.FieldCssClass(_fieldIdentifier);
+        return string.IsNullOrWhiteSpace(css) ? string.Empty : " " + css;
+    }
+
+    private void NotifyFieldChanged()
+    {
+        if (_hasField && _editContext is not null)
+            _editContext.NotifyFieldChanged(_fieldIdentifier);
+    }
+
+    private sealed class ScrollRequest
+    {
+        public bool ScrollToBottom { get; init; }
+        public object? ItemKey { get; init; }
+        public string? ItemText { get; init; }
+        public int DelayMs { get; init; }
+        public int Attempts { get; set; }
+    }
+
+    /// <summary>
+    /// Factory that builds a new item from typed text. Receives a template item and the text. Used when <see cref="AllowNew"/> or <see cref="AllowEdit"/> is enabled for non-string items.
+    /// </summary>
+    [Parameter]
+    public Func<TItem, string, TItem>? CreateItemFromText { get; set; }
+
+    // Display text priority: string items as-is, then DisplayProperty, then ValueProperty, then ToString().
+    private string DefaultTextFromValueProperty(TItem item)
+    {
+        if (item is string text)
+            return text;
+
+        if (DisplayProperty is not null)
+            return DisplayProperty(item) ?? string.Empty;
+
+        var v = ValueProperty?.Invoke(item);
+        return v?.ToString() ?? item?.ToString() ?? string.Empty;
+    }
+
+    private string GetText(TItem item)
+        => DefaultTextFromValueProperty(item);
+
+    // Identity of an item: ValueProperty when supplied, otherwise ToString(). Used for selection, counts and de-duplication.
+    private object? GetUniqueKey(TItem item)
+        => ValueProperty is not null ? ValueProperty(item) : item?.ToString();
+
+    private HashSet<object?> GetSelectedSet()
+        => SelectedTags.Select(GetUniqueKey).ToHashSet();
+
+    private int GetCountFor(TItem item)
+    {
+        var key = GetUniqueKey(item);
+        return SelectedTags.Count(i => Equals(GetUniqueKey(i), key));
+    }
+
+    // Source Tags plus user-created items (skipping duplicates), placed before or after depending on the divider position.
+    private IReadOnlyList<TItem> GetAllTags()
+    {
+        var baseKeys = Tags.Select(GetUniqueKey).ToHashSet();
+        var added = _addedTags.Where(item => !baseKeys.Contains(GetUniqueKey(item)));
+
+        return NewItemsDividerPosition == NewItemsDividerPosition.Top
+            ? added.Concat(Tags).ToArray()
+            : Tags.Concat(added).ToArray();
+    }
+
+    private void ToggleOpen()
+    {
+        if (Disabled)
+            return;
+
+        _isOpen = !_isOpen;
+        _keyboardIndex = 0;
+        _keyboardItemKey = null;
+        _keyboardChipKey = null;
+        _keyboardTag = null;
+        _isEditingCount = false;
+
+        if (_isOpen)
+            _focusSearchOnNextRender = true;
+    }
+
+    private async Task OnInputClickAsync()
+    {
+        if (Disabled)
+            return;
+
+        if (!_isOpen)
+        {
+            CancelChipEdit();
+            ToggleOpen();
+            return;
+        }
+
+            await _searchRef.FocusAsync();
+    }
+
+    // All removals must be approved by SelectedTagsRemoving first; if any is cancelled, nothing is removed.
+    private async Task ClearAllAsync()
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        if (SelectedTags.Count == 0)
+            return;
+
+        var previous = SelectedTags.ToList();
+        foreach (var item in previous)
+        {
+            if (!await CanRemoveSelectedTagAsync(item))
+                return;
+        }
+
+        SelectedTags.Clear();
+        _keyboardChipKey = null;
+        RemoveUnselectedCustomTags();
+
+        await NotifySelectedTagsChangedAsync();
+        foreach (var item in previous)
+            await NotifySelectedTagsRemovedAsync(item);
+
+        await RefreshVirtualizedAsync();
+    }
+
+    // Removes ALL occurrences of the item (by key)
+    private async Task RemoveSelectedAsync(TItem item)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        var key = GetUniqueKey(item);
+        var matches = SelectedTags.Where(i => Equals(GetUniqueKey(i), key)).ToList();
+        if (matches.Count == 0)
+            return;
+
+        foreach (var match in matches)
+        {
+            if (!await CanRemoveSelectedTagAsync(match))
+                return;
+        }
+
+        SelectedTags.RemoveAll(i => Equals(GetUniqueKey(i), key));
+
+        if (Equals(_keyboardChipKey, key))
+            _keyboardChipKey = null;
+
+        RemoveUnselectedCustomTags();
+
+        await NotifySelectedTagsChangedAsync();
+        foreach (var match in matches)
+            await NotifySelectedTagsRemovedAsync(match);
+
+        await RefreshVirtualizedAsync();
+    }
+
+    // Removes one occurrence (for chips "x"/close when AllowMultiple)
+    private Task RemoveOneSelectedAsync(TItem item) => RemoveOneAsync(item);
+
+    private async Task AddOneAsync(TItem item)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        var key = GetUniqueKey(item);
+        if (!AllowMultiple && GetSelectedSet().Contains(key))
+            return;
+
+        if (!await CanAddSelectedTagAsync(item))
+            return;
+
+        SelectedTags.Add(item);
+
+        await NotifySelectedTagsChangedAsync();
+        await NotifySelectedTagsAddedAsync(item);
+
+        await RefreshVirtualizedAsync();
+    }
+
+    private async Task RemoveOneAsync(TItem item)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        var key = GetUniqueKey(item);
+        var idx = SelectedTags.FindIndex(i => Equals(GetUniqueKey(i), key));
+        if (idx < 0)
+            return;
+
+        var removedItem = SelectedTags[idx];
+        if (!await CanRemoveSelectedTagAsync(removedItem))
+            return;
+
+        SelectedTags.RemoveAt(idx);
+        RemoveUnselectedCustomTags();
+
+        await NotifySelectedTagsChangedAsync();
+        await NotifySelectedTagsRemovedAsync(removedItem);
+
+        await RefreshVirtualizedAsync();
+    }
+
+    private async Task ClearItemAsync(TItem item) => await RemoveSelectedAsync(item);
+
+    // Sets the number of occurrences of an item (AllowMultiple); Added/Removed events fire once per copy.
+    private async Task SetCountAsync(TItem item, int count)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        count = Math.Max(0, count);
+
+        var key = GetUniqueKey(item);
+        var existingCount = SelectedTags.Count(i => Equals(GetUniqueKey(i), key));
+
+        if (count == existingCount)
+            return;
+
+        var additionalCount = Math.Max(0, count - existingCount);
+        if (!await CanAddSelectedTagAsync(item, additionalCount))
+            return;
+
+        var removeCount = Math.Max(0, existingCount - count);
+        for (var i = 0; i < removeCount; i++)
+        {
+            if (!await CanRemoveSelectedTagAsync(item))
+                return;
+        }
+
+        SelectedTags.RemoveAll(i => Equals(GetUniqueKey(i), key));
+        for (var i = 0; i < count; i++)
+            SelectedTags.Add(item);
+
+        RemoveUnselectedCustomTags();
+
+        await NotifySelectedTagsChangedAsync();
+
+        for (var i = 0; i < additionalCount; i++)
+            await NotifySelectedTagsAddedAsync(item);
+
+        for (var i = 0; i < removeCount; i++)
+            await NotifySelectedTagsRemovedAsync(item);
+
+        await RefreshVirtualizedAsync();
+    }
+
+    private async Task OnRowClickAsync(TItem item)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        var key = GetUniqueKey(item);
+        if (GetSelectedSet().Contains(key))
+            return;
+
+        await SelectItemAsync(item);
+
+        if (AllowMultiple)
+            _focusCountInputItemOnNextRender = GetText(item);
+    }
+
+    private async Task OnRowContextMenuAsync(TItem item)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        await RemoveSelectedAsync(item);
+    }
+
+    private async Task ToggleSelectedAsync(TItem item)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        var key = GetUniqueKey(item);
+        var idx = SelectedTags.FindIndex(i => Equals(GetUniqueKey(i), key));
+
+        var wasRemoved = idx >= 0;
+        if (wasRemoved)
+        {
+            if (!await CanRemoveSelectedTagAsync(SelectedTags[idx]))
+                return;
+
+            SelectedTags.RemoveAt(idx);
+        }
+        else
+        {
+            if (!await CanAddSelectedTagAsync(item))
+                return;
+
+            SelectedTags.Add(item);
+        }
+
+        RemoveUnselectedCustomTags();
+
+        await NotifySelectedTagsChangedAsync();
+        if (wasRemoved)
+            await NotifySelectedTagsRemovedAsync(item);
+        else
+            await NotifySelectedTagsAddedAsync(item);
+
+        await RefreshVirtualizedAsync();
+    }
+
+    private string GetCountEditText(TItem item, int selectedCount)
+    {
+        if (!_isEditingCount)
+            return selectedCount.ToString();
+
+        var key = GetUniqueKey(item);
+        return Equals(_editingCountKey, key) ? _editingCountText : selectedCount.ToString();
+    }
+
+    private async Task OnCountFocusAsync(TItem item, int selectedCount)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        _isEditingCount = true;
+        _editingCountKey = GetUniqueKey(item);
+        _editingCountText = selectedCount.ToString();
+
+        await JS.InvokeVoidAsync("BlazorVirtualTagBox.selectAllActiveCountInput");
+        await JS.InvokeVoidAsync("BlazorVirtualTagBox.autosizeActiveCountInput");
+    }
+
+    private async Task OnCountInputChangedAsync(TItem item, string? raw)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        raw ??= string.Empty;
+
+        // Keep input stable while typing; just sanitize to digits.
+        _editingCountKey = GetUniqueKey(item);
+        _editingCountText = new string(raw.Where(char.IsDigit).ToArray());
+
+        await JS.InvokeVoidAsync("BlazorVirtualTagBox.autosizeActiveCountInput");
+    }
+
+    private async Task CommitEditedCountAsync(TItem item)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        var digits = _editingCountText;
+        if (!int.TryParse(digits, out var count))
+            count = 0;
+
+        await SetCountAsync(item, count);
+    }
+
+    private async Task OnCountKeyDownAsync(TItem item, KeyboardEventArgs e)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        if (e.Key == "Enter")
+        {
+            await CommitEditedCountAsync(item);
+            await JS.InvokeVoidAsync("BlazorVirtualTagBox.blurActiveCountInput");
+        }
+        else if (e.Key == "Escape")
+        {
+            // Revert (don't commit), just blur.
+            await JS.InvokeVoidAsync("BlazorVirtualTagBox.blurActiveCountInput");
+        }
+    }
+
+    private async Task OnCountBlurAsync(TItem item)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        _isEditingCount = false;
+        await CommitEditedCountAsync(item);
+        _editingCountKey = null;
+        _editingCountText = string.Empty;
+    }
+
+    // JS registrations (outside click, Enter capture) are created lazily once the dropdown is open and the element refs exist.
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_isOpen)
+        {
+            _dotNetRef ??= DotNetObjectReference.Create(this);
+
+            if (_outsideClickRegistration is null)
+            {
+                _outsideClickRegistration = await JS.InvokeAsync<IJSObjectReference>(
+                    "BlazorVirtualTagBox.registerOutsidePointerDown", _hostRef, _dotNetRef);
+            }
+
+            if (_enterRegistration is null)
+            {
+                _enterRegistration = await JS.InvokeAsync<IJSObjectReference>(
+                    "BlazorVirtualTagBox.registerEnterCommit", _searchRef, _dotNetRef);
+            }
+
+            if (_focusSearchOnNextRender)
+            {
+                _focusSearchOnNextRender = false;
+
+                    await _searchRef.FocusAsync();
+           
+            }
+
+            if (!string.IsNullOrEmpty(_focusCountInputItemOnNextRender))
+            {
+                var item = _focusCountInputItemOnNextRender;
+                _focusCountInputItemOnNextRender = null;
+                await JS.InvokeVoidAsync("BlazorVirtualTagBox.focusCountInputForItem", _hostRef, item);
+            }
+
+            await ProcessScrollQueueAsync();
+
+            if (AllowMultiple)
+                await JS.InvokeVoidAsync("BlazorVirtualTagBox.autosizeCountInputsUnderDeferred", _hostRef);
+        }
+
+        // Focus can only be set once the edit input exists in the DOM, hence the deferred flag.
+        if (_focusChipEditOnNextRender)
+        {
+            _focusChipEditOnNextRender = false;
+            await JS.InvokeVoidAsync("BlazorVirtualTagBox.focusAndSelectInput", _chipEditRef);
+        }
+    }
+
+    [JSInvokable]
+    // Called from JS when a pointer-down happens outside the control.
+    public async Task CloseFromOutsidePointerDown()
+    {
+        if (!_isOpen)
+            return;
+
+        _isOpen = false;
+        _isEditingCount = false;
+        await DisposeOutsideClickAsync();
+        StateHasChanged();
+    }
+
+    private async Task DisposeOutsideClickAsync()
+    {
+        if (_outsideClickRegistration is not null)
+        {
+            await _outsideClickRegistration.InvokeVoidAsync("dispose");
+            await _outsideClickRegistration.DisposeAsync();
+            _outsideClickRegistration = null;
+        }
+
+        if (_enterRegistration is not null)
+        {
+            var registration = _enterRegistration;
+            _enterRegistration = null;
+
+            try
+            {
+                await registration.InvokeVoidAsync("dispose");
+                await registration.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+    }
+
+    private IJSObjectReference? _enterRegistration;
+
+    private async Task OnInlineInputChanged(ChangeEventArgs e)
+    {
+        SetSearch(e.Value?.ToString() ?? string.Empty, immediate: false);
+        await Task.CompletedTask;
+    }
+
+    private async Task ClearInlineInputDomAsync()
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("BlazorVirtualTagBox.setInputValue", _searchRef, string.Empty);
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException or JSException)
+        {
+        }
+    }
+
+    [JSInvokable]
+    // Called from JS when Enter is pressed in the search input (see registerEnterCommit).
+    public async Task CommitFromEnter(string? value)
+    {
+        await InvokeAsync(() => CommitTypedAsync(value ?? string.Empty));
+    }
+
+    private async Task CommitTypedAsync(string typed)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        await _enterCommitSemaphore.WaitAsync();
+        try
+        {
+            var committed = typed.Trim();
+
+            if (string.IsNullOrEmpty(committed))
+            {
+                // Empty input: Enter selects the row highlighted with the arrow keys.
+                if (_isOpen && TryGetKeyboardHighlightedItem(out var highlightedItem))
+                {
+                    if (AllowMultiple)
+                        await AddOneAsync(highlightedItem);
+                    else
+                        await SelectItemAsync(highlightedItem);
+                }
+
+                return;
+            }
+
+            // Enter can arrive before the debounced input event, so trust the text passed in.
+            _search = typed;
+            await CommitInlineInputAsync(committed);
+        }
+        finally
+        {
+            _enterCommitSemaphore.Release();
+        }
+    }
+
+    // Clears the search box after a commit, unless the user has already typed something else.
+    private void FinishEnterCommit(string committed)
+    {
+        if (string.IsNullOrWhiteSpace(_search) || string.Equals(_search.Trim(), committed, StringComparison.Ordinal))
+            SetSearch(string.Empty, immediate: true, syncDom: false);
+        else
+            InterruptPendingSearchDebounce();
+    }
+
+    // Case-insensitive substring match on the display text.
+    private IReadOnlyList<TItem> GetFilteredItems()
+    {
+        IEnumerable<TItem> query = GetAllTags();
+
+        if (!string.IsNullOrWhiteSpace(_searchFilter))
+            query = query.Where(i => GetText(i).Contains(_searchFilter, StringComparison.OrdinalIgnoreCase));
+
+        var filtered = query as IReadOnlyList<TItem> ?? query.ToArray();
+        UpdateSectionDividerKey(filtered);
+        return filtered;
+    }
+
+    // Virtualize items provider: returns only the requested window of the filtered list.
+    private ValueTask<ItemsProviderResult<TItem>> ProvideItems(ItemsProviderRequest request)
+    {
+        var filtered = GetFilteredItems();
+        var list = filtered as IList<TItem> ?? filtered.ToList();
+        var total = list.Count;
+
+        var items = list
+            .Skip(request.StartIndex)
+            .Take(request.Count)
+            .ToArray();
+
+        return ValueTask.FromResult(new ItemsProviderResult<TItem>(items, total));
+    }
+
+    private async Task OnDropdownKeyDown(KeyboardEventArgs e)
+    {
+        // If focus is inside the count input, let the input handle all keys.
+        if (!ReadOnly && AllowMultiple && _isEditingCount)
+            return;
+
+        if (e.Key == "Escape")
+        {
+            _isOpen = false;
+            _isEditingCount = false;
+            _keyboardItemKey = null;
+            return;
+        }
+
+        var filtered = GetFilteredItems();
+        if (filtered.Count == 0)
+            return;
+
+        if (e.Key == "Enter")
+        {
+            if (ReadOnly)
+                return;
+
+            if (_keyboardItemKey is null)
+                _keyboardIndex = 0;
+
+            _keyboardIndex = Math.Clamp(_keyboardIndex, 0, filtered.Count - 1);
+            SetKeyboardHighlight(filtered[_keyboardIndex]);
+
+            if (AllowMultiple)
+                await AddOneAsync(filtered[_keyboardIndex]);
+            else
+                await SelectItemAsync(filtered[_keyboardIndex]);
+
+            return;
+        }
+
+        if (e.Key is "ArrowDown" or "ArrowUp")
+        {
+            if (e.Key == "ArrowDown")
+                _keyboardIndex = _keyboardItemKey is null ? 0 : Math.Min(_keyboardIndex + 1, filtered.Count - 1);
+            else
+                _keyboardIndex = _keyboardItemKey is null ? filtered.Count - 1 : Math.Max(_keyboardIndex - 1, 0);
+
+            SetKeyboardHighlight(filtered[_keyboardIndex]);
+            SetScrollItemOnNextRender(filtered[_keyboardIndex]);
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private bool TryGetLastSelectedTag(out TItem item)
+    {
+        item = default!;
+
+        if (SelectedTags.Count == 0)
+            return false;
+
+        item = SelectedTags[^1];
+        return true;
+    }
+
+    private bool TryGetKeyboardHighlightedChip(out TItem item)
+    {
+        item = default!;
+
+        if (_keyboardChipKey is null)
+            return false;
+
+        for (var i = SelectedTags.Count - 1; i >= 0; i--)
+        {
+            var candidate = SelectedTags[i];
+            if (!Equals(GetUniqueKey(candidate), _keyboardChipKey))
+                continue;
+
+            item = candidate;
+            return true;
+        }
+
+        _keyboardChipKey = null;
+        return false;
+    }
+
+    private void SetKeyboardChipHighlight(TItem item)
+        => _keyboardChipKey = GetUniqueKey(item);
+
+    private async Task OnInlineInputFocusAsync()
+    {
+        if (Disabled)
+            return;
+
+        CancelChipEdit();
+
+        if (_isOpen)
+            return;
+
+        _isOpen = true;
+        _keyboardIndex = 0;
+        _keyboardItemKey = null;
+        _keyboardTag = null;
+        _isEditingCount = false;
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    // Discards pending search text only when focus has left the whole control (not just the input).
+    private async Task OnInlineInputBlurAsync(FocusEventArgs _)
+    {
+        if (Disabled || string.IsNullOrWhiteSpace(_search))
+            return;
+
+        await Task.Yield();
+
+        var focusWithinHost = await JS.InvokeAsync<bool>("BlazorVirtualTagBox.isFocusWithin", _hostRef);
+        if (focusWithinHost)
+            return;
+
+        SetSearch(string.Empty, immediate: true);
+    }
+
+    private async Task OnInlineInputKeyDown(KeyboardEventArgs e)
+    {
+        if (Disabled)
+            return;
+
+        if (ReadOnly)
+        {
+            if (e.Key == "Escape")
+                _isOpen = false;
+
+            return;
+        }
+
+        if (e.Key == "Enter")
+        {
+            if (string.IsNullOrWhiteSpace(_search) && TryGetKeyboardHighlightedChip(out var highlightedChip))
+            {
+                await RemoveSelectedAsync(highlightedChip);
+                _keyboardChipKey = null;
+                await FocusInlineInputAsync();
+                return;
+            }
+
+            if (_enterRegistration is null)
+            {
+                var typed = _search ?? string.Empty;
+                await ClearInlineInputDomAsync();
+                await CommitTypedAsync(typed);
+            }
+
+            return;
+        }
+
+        // Backspace on empty input: first press highlights the last chip (and starts editing it when AllowEdit), next press removes it.
+        if (e.Key == "Backspace")
+        {
+            if (!string.IsNullOrWhiteSpace(_search))
+            {
+                _keyboardChipKey = null;
+                return;
+            }
+
+            if (TryGetKeyboardHighlightedChip(out var chipToRemove))
+            {
+                await RemoveSelectedAsync(chipToRemove);
+                _keyboardChipKey = null;
+                await InvokeAsync(StateHasChanged);
+                return;
+            }
+
+            if (TryGetLastSelectedTag(out var lastSelected))
+            {
+                SetKeyboardChipHighlight(lastSelected);
+
+                if (AllowEdit)
+                {
+                    _editingChipKey = GetUniqueKey(lastSelected);
+                    _editingChipText = GetText(lastSelected);
+                    _focusChipEditOnNextRender = true;
+                }
+
+                await InvokeAsync(StateHasChanged);
+            }
+
+            return;
+        }
+
+        if (e.Key == "Escape")
+        {
+            _keyboardChipKey = null;
+
+            if (!string.IsNullOrWhiteSpace(_search))
+                SetSearch(string.Empty, immediate: true);
+            else
+                _isOpen = false;
+
+            return;
+        }
+
+        if (!_isOpen)
+            return;
+
+        if (e.Key is "ArrowDown" or "ArrowUp")
+        {
+            var filtered = GetFilteredItems();
+            if (filtered.Count == 0)
+                return;
+
+            if (e.Key == "ArrowDown")
+                _keyboardIndex = _keyboardItemKey is null ? 0 : Math.Min(_keyboardIndex + 1, filtered.Count - 1);
+            else
+                _keyboardIndex = _keyboardItemKey is null ? filtered.Count - 1 : Math.Max(_keyboardIndex - 1, 0);
+
+            SetKeyboardHighlight(filtered[_keyboardIndex]);
+            SetScrollItemOnNextRender(filtered[_keyboardIndex]);
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    // Enter on typed text: with AllowNew create (or reuse by text); otherwise select an exact text match, else the highlighted filtered row.
+    private async Task CommitInlineInputAsync(string raw)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        CancelChipEdit();
+        InterruptPendingSearchDebounce();
+
+        if (string.IsNullOrWhiteSpace(raw))
+            return;
+
+        if (AllowNew && (CreateItemFromText is not null || typeof(TItem) == typeof(string) || CanInstantiateItem()))
+        {
+            await AddCustomTagFromSearchAsync(raw);
+            return;
+        }
+
+        if (TryGetItemByText(raw, out var exactMatch))
+        {
+            await SelectItemAsync(exactMatch);
+            FinishEnterCommit(raw);
+            await FocusInlineInputAsync();
+            return;
+        }
+
+        if (AllowNew)
+        {
+            await AddCustomTagFromSearchAsync(raw);
+            return;
+        }
+
+        _searchFilter = raw;
+        var filtered = GetFilteredItems();
+        if (filtered.Count > 0)
+        {
+            _keyboardIndex = Math.Clamp(_keyboardIndex, 0, filtered.Count - 1);
+            await SelectItemAsync(filtered[_keyboardIndex]);
+            FinishEnterCommit(raw);
+            await FocusInlineInputAsync();
+        }
+    }
+
+    private bool TryGetItemByText(string text, out TItem item, bool preferLastMatch = false)
+    {
+        var allTags = GetAllTags();
+
+        if (preferLastMatch)
+        {
+            for (var i = allTags.Count - 1; i >= 0; i--)
+            {
+                var candidate = allTags[i];
+                if (!string.Equals(GetText(candidate), text, StringComparison.OrdinalIgnoreCase))
+                    continue;
+
+                item = candidate;
+                return true;
+            }
+
+            item = default!;
+            return false;
+        }
+
+        foreach (var candidate in allTags)
+        {
+            if (!string.Equals(GetText(candidate), text, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            item = candidate;
+            return true;
+        }
+
+        item = default!;
+        return false;
+    }
+
+    // Shallow copy of public read/write properties via reflection; used for chip edits when no CreateItemFromText is supplied.
+    private static bool TryCloneItem(TItem source, out TItem clone)
+    {
+        if (source is null)
+        {
+            clone = default!;
+            return false;
+        }
+
+        if (!TryCreateEmptyItem(out clone))
+            return false;
+
+        if (typeof(TItem).IsValueType)
+        {
+            clone = source; // value types are already copied by assignment
+            return true;
+        }
+
+        foreach (var property in typeof(TItem).GetProperties(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public))
+        {
+            if (!property.CanRead || !property.CanWrite || property.GetIndexParameters().Length > 0)
+                continue;
+
+            property.SetValue(clone, property.GetValue(source));
+        }
+
+        return true;
+    }
+
+    private int GetFilteredItemIndexByText(string text)
+    {
+        var filtered = GetFilteredItems();
+
+        for (var i = 0; i < filtered.Count; i++)
+        {
+            if (string.Equals(GetText(filtered[i]), text, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+
+        return -1;
+    }
+
+    private int GetFilteredItemIndexByKey(object? key)
+    {
+        var filtered = GetFilteredItems();
+
+        for (var i = 0; i < filtered.Count; i++)
+        {
+            if (Equals(GetUniqueKey(filtered[i]), key))
+                return i;
+        }
+
+        return -1;
+    }
+
+    private bool TryGetKeyboardHighlightedItem(out TItem item)
+    {
+        item = default!;
+
+        if (_keyboardItemKey is null)
+            return false;
+
+        var filtered = GetFilteredItems();
+        for (var i = 0; i < filtered.Count; i++)
+        {
+            if (!Equals(GetUniqueKey(filtered[i]), _keyboardItemKey))
+                continue;
+
+            item = filtered[i];
+            _keyboardIndex = i;
+            return true;
+        }
+
+        return false;
+    }
+
+    private void SetKeyboardHighlight(TItem item)
+    {
+        _keyboardItemKey = GetUniqueKey(item);
+        _keyboardTag = GetText(item);
+    }
+
+    private void SetScrollItemOnNextRender(TItem item)
+        => EnqueueScrollRequest(new ScrollRequest
+        {
+            ScrollToBottom = false,
+            ItemKey = GetUniqueKey(item),
+            ItemText = GetText(item)
+        });
+
+    private void EnqueueScrollToBottom(int delayMs)
+        => EnqueueScrollRequest(new ScrollRequest
+        {
+            ScrollToBottom = true,
+            DelayMs = Math.Max(0, delayMs)
+        });
+
+    // Keeps at most two requests: the one in progress and the latest pending one.
+    private void EnqueueScrollRequest(ScrollRequest request)
+    {
+        if (!_isProcessingScrollRequest && _scrollRequestPrimary is { ScrollToBottom: true } && !request.ScrollToBottom)
+        {
+            _scrollRequestPrimary = request;
+        }
+        else if (_scrollRequestPrimary is null)
+        {
+            _scrollRequestPrimary = request;
+        }
+        else if (_scrollRequestSecondary is null)
+        {
+            _scrollRequestSecondary = request;
+        }
+        else
+        {
+            _scrollRequestSecondary = request;
+        }
+
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    // Virtualize may not have rendered the target row yet, so scrolling is retried (up to 24 times, 16 ms apart) until JS reports success.
+    private async Task ProcessScrollQueueAsync()
+    {
+        if (_isProcessingScrollRequest || _scrollRequestPrimary is null)
+            return;
+
+        _isProcessingScrollRequest = true;
+        var request = _scrollRequestPrimary;
+        var completed = true;
+
+        try
+        {
+            // Optional delay lets a freshly added row render before we try to scroll to it.
+            if (request.DelayMs > 0)
+                await Task.Delay(request.DelayMs);
+
+            if (request.ScrollToBottom)
+            {
+                await JS.InvokeVoidAsync("BlazorVirtualTagBox.scrollDropdownToBottom", _dropdownRef);
+            }
+            else
+            {
+                var itemIndex = request.ItemKey is not null
+                    ? GetFilteredItemIndexByKey(request.ItemKey)
+                    : !string.IsNullOrEmpty(request.ItemText)
+                        ? GetFilteredItemIndexByText(request.ItemText)
+                        : -1;
+
+                if (itemIndex < 0 && !string.IsNullOrEmpty(request.ItemText))
+                    itemIndex = GetFilteredItemIndexByText(request.ItemText);
+
+                if (itemIndex >= 0)
+                {
+                    completed = await JS.InvokeAsync<bool>(
+                        "BlazorVirtualTagBox.scrollDropdownToItem",
+                        _hostRef,
+                        _dropdownRef,
+                        request.ItemText ?? string.Empty,
+                        request.ItemKey,
+                        itemIndex,
+                        EffectiveRowHeight);
+                }
+                else
+                {
+                    completed = false;
+                }
+            }
+        }
+        finally
+        {
+            // Retry the same request unless a newer one is already waiting.
+            if (!completed && request.Attempts < 24 && _scrollRequestSecondary is null)
+            {
+                request.Attempts++;
+                _scrollRequestPrimary = request;
+                await Task.Delay(16);
+            }
+            else
+            {
+                _scrollRequestPrimary = _scrollRequestSecondary;
+                _scrollRequestSecondary = null;
+            }
+
+            _isProcessingScrollRequest = false;
+
+            if (_scrollRequestPrimary is not null)
+                _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private bool IsEditingChip(TItem item)
+        => _editingChipKey is not null && Equals(_editingChipKey, GetUniqueKey(item));
+
+    private string GetChipEditStyle()
+    {
+        var widthInCh = Math.Clamp((_editingChipText?.Length ?? 0) + 1, 2, 24);
+        return $"width:{widthInCh}ch;";
+    }
+
+    private async Task OnChipClickAsync(TItem item)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        CancelChipEdit();
+
+        if (!_isOpen)
+            ToggleOpen();
+
+        SetKeyboardHighlight(item);
+
+        var itemIndex = GetFilteredItemIndexByKey(_keyboardItemKey);
+        if (itemIndex < 0 && !string.IsNullOrWhiteSpace(_search))
+        {
+            SetSearch(string.Empty, immediate: true);
+            itemIndex = GetFilteredItemIndexByKey(_keyboardItemKey);
+        }
+
+        if (itemIndex >= 0)
+            _keyboardIndex = itemIndex;
+
+        SetScrollItemOnNextRender(item);
+
+        if (AllowEdit)
+        {
+            _editingChipKey = GetUniqueKey(item);
+            _editingChipText = GetText(item);
+            _focusChipEditOnNextRender = true;
+        }
+        else
+        {
+            _focusChipEditOnNextRender = false;
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task OnChipEditKeyDownAsync(TItem item, KeyboardEventArgs e)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        if (e.Key == "Enter")
+        {
+            await CommitChipEditAsync(item);
+            _keyboardChipKey = null;
+            await FocusInlineInputAsync();
+            return;
+        }
+
+        if (e.Key == "Backspace" && string.IsNullOrEmpty(_editingChipText))
+        {
+            CancelChipEdit();
+            await RemoveSelectedAsync(item);
+            _keyboardChipKey = null;
+            await FocusInlineInputAsync();
+            return;
+        }
+
+        if (e.Key == "Escape")
+        {
+            CancelChipEdit();
+            _keyboardChipKey = null;
+            await FocusInlineInputAsync();
+        }
+    }
+
+    private async Task OnChipEditBlurAsync(TItem item)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        if (!IsEditingChip(item))
+            return;
+
+        await CommitChipEditAsync(item);
+    }
+
+    private async Task CommitChipEditAsync(TItem item)
+    {
+        if (Disabled || ReadOnly)
+        {
+            CancelChipEdit();
+            return;
+        }
+
+        if (!IsEditingChip(item))
+            return;
+
+        var raw = _editingChipText.Trim();
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            CancelChipEdit();
+            return;
+        }
+
+        var originalKey = GetUniqueKey(item);
+        var originalText = GetText(item);
+
+        // Build the replacement: user factory, else an existing item with the same text, else a clone of the edited item.
+        TItem replacementItem;
+        var useExistingItem = false;
+
+        if (CreateItemFromText is not null)
+        {
+            replacementItem = CreateItemFromText(item, raw);
+        }
+        else if (TryGetItemByText(raw, out var existingItem))
+        {
+            replacementItem = existingItem;
+            useExistingItem = true;
+        }
+        else if (TryCloneItem(item, out var clonedItem))
+        {
+            replacementItem = clonedItem;
+        }
+        else if (typeof(TItem) == typeof(string) && DisplayProperty is null && ValueProperty is null)
+        {
+            replacementItem = (TItem)(object)raw;
+        }
+        else
+        {
+            CancelChipEdit();
+            return;
+        }
+
+        var editingArgs = new SelectedTagEditingEventArgs<TItem>(item, replacementItem, raw);
+        if (SelectedTagsEditing.HasDelegate)
+        {
+            await SelectedTagsEditing.InvokeAsync(editingArgs);
+            if (editingArgs.Cancel)
+            {
+                CancelChipEdit();
+                return;
+            }
+        }
+
+        // Apply the replacement to the selection, user-added items and the source list (when it is mutable).
+        var replacementKey = GetUniqueKey(replacementItem);
+        var hadChanges = false;
+
+        for (var i = 0; i < SelectedTags.Count; i++)
+        {
+            if (!Equals(GetUniqueKey(SelectedTags[i]), originalKey))
+                continue;
+
+            SelectedTags[i] = replacementItem;
+            hadChanges = true;
+        }
+
+        var selectedTagsChanged = hadChanges;
+
+        // When the text matches an existing item the edited chip merges into it, so the old entry is dropped instead of replaced.
+        var customIndex = _addedTags.FindIndex(i => Equals(GetUniqueKey(i), originalKey));
+
+        if (customIndex >= 0)
+        {
+            if (useExistingItem && !Equals(originalKey, replacementKey))
+            {
+                _addedTags.RemoveAll(i => Equals(GetUniqueKey(i), originalKey));
+            }
+            else
+            {
+                for (var i = 0; i < _addedTags.Count; i++)
+                {
+                    if (!Equals(GetUniqueKey(_addedTags[i]), originalKey))
+                        continue;
+
+                    _addedTags[i] = replacementItem;
+                }
+            }
+
+            hadChanges = true;
+        }
+
+        if (Tags is IList<TItem> mutableItems && !mutableItems.IsReadOnly)
+        {
+            if (useExistingItem && !Equals(originalKey, replacementKey))
+            {
+                for (var i = mutableItems.Count - 1; i >= 0; i--)
+                {
+                    if (Equals(GetUniqueKey(mutableItems[i]), originalKey))
+                    {
+                        mutableItems.RemoveAt(i);
+                        hadChanges = true;
+                    }
+                }
+            }
+            else
+            {
+                for (var i = 0; i < mutableItems.Count; i++)
+                {
+                    if (!Equals(GetUniqueKey(mutableItems[i]), originalKey))
+                        continue;
+
+                    mutableItems[i] = replacementItem;
+                    hadChanges = true;
+                }
+            }
+        }
+
+        CancelChipEdit();
+
+        // Nothing actually changed: skip notifications.
+        if (!hadChanges && string.Equals(originalText, raw, StringComparison.Ordinal))
+            return;
+
+        if (selectedTagsChanged)
+            await NotifySelectedTagsChangedAsync();
+
+        if (SelectedTagsEdited.HasDelegate)
+            await SelectedTagsEdited.InvokeAsync(new SelectedTagEditedEventArgs<TItem>(item, replacementItem, raw));
+
+        await RefreshVirtualizedAsync();
+        SetScrollItemOnNextRender(replacementItem);
+    }
+
+    private void CancelChipEdit()
+    {
+        _editingChipKey = null;
+        _editingChipText = string.Empty;
+        _focusChipEditOnNextRender = false;
+    }
+
+    private async Task SelectItemAsync(TItem item)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        var key = GetUniqueKey(item);
+
+        if (!AllowMultiple && GetSelectedSet().Contains(key))
+            return;
+
+        if (!await CanAddSelectedTagAsync(item))
+            return;
+
+        SelectedTags.Add(item);
+
+        RemoveUnselectedCustomTags();
+
+        await NotifySelectedTagsChangedAsync();
+        await NotifySelectedTagsAddedAsync(item);
+
+        await RefreshVirtualizedAsync();
+    }
+
+    private async Task<bool> CanAddSelectedTagAsync(TItem item, int count = 1, string? text = null)
+    {
+        if (count <= 0)
+            return true;
+
+        if (!SelectedTagsAdding.HasDelegate)
+            return true;
+
+        for (var i = 0; i < count; i++)
+        {
+            var args = new SelectedTagAddingEventArgs<TItem>(item, text);
+            await SelectedTagsAdding.InvokeAsync(args);
+
+            if (args.Cancel)
+                return false;
+        }
+
+        return true;
+    }
+
+    private async Task NotifySelectedTagsChangedAsync()
+    {
+        if (SelectedTagsChanged.HasDelegate)
+            await SelectedTagsChanged.InvokeAsync(SelectedTags);
+
+        NotifyFieldChanged();
+    }
+
+    private async Task<bool> CanRemoveSelectedTagAsync(TItem item)
+    {
+        if (!SelectedTagsRemoving.HasDelegate)
+            return true;
+
+        var args = new SelectedTagRemovingEventArgs<TItem>(item);
+        await SelectedTagsRemoving.InvokeAsync(args);
+        return !args.Cancel;
+    }
+
+    private async Task NotifySelectedTagsRemovedAsync(TItem item)
+    {
+        if (SelectedTagsRemoved.HasDelegate)
+            await SelectedTagsRemoved.InvokeAsync(new SelectedTagRemovedEventArgs<TItem>(item));
+    }
+
+    private async Task NotifySearchChangedAsync(string value)
+    {
+        if (SearchChanged.HasDelegate)
+            await SearchChanged.InvokeAsync(value);
+    }
+
+    private async Task NotifySelectedTagsAddedAsync(TItem item)
+    {
+        if (SelectedTagsAdded.HasDelegate)
+            await SelectedTagsAdded.InvokeAsync(new SelectedTagAddedEventArgs<TItem>(item));
+    }
+
+    private async Task AddCustomTagFromSearchAsync(string raw)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        if (!AllowNew)
+            return;
+
+        if (string.IsNullOrWhiteSpace(raw))
+            return;
+
+        if (TryGetItemByText(raw, out var existingItem))
+        {
+            await SelectItemAsync(existingItem);
+            FinishEnterCommit(raw);
+
+            SetKeyboardHighlight(existingItem);
+            var existingIndex = GetFilteredItemIndexByKey(_keyboardItemKey);
+            if (existingIndex >= 0)
+                _keyboardIndex = existingIndex;
+
+            SetScrollItemOnNextRender(existingItem);
+            await InvokeAsync(StateHasChanged);
+
+            await FocusInlineInputAsync();
+            return;
+        }
+
+        // Create the new item: user factory, plain string, or a default-constructed instance.
+        TItem createdItem;
+
+        if (CreateItemFromText is not null)
+            createdItem = CreateItemFromText(default!, raw);
+        else if (typeof(TItem) == typeof(string) && DisplayProperty is null && ValueProperty is null)
+            createdItem = (TItem)(object)raw;
+        else if (TryCreateEmptyItem(out var generatedItem))
+            createdItem = generatedItem;
+        else
+            return;
+
+        if (!await CanAddSelectedTagAsync(createdItem, text: raw))
+            return;
+
+        // Register as a user-added item, then select it.
+        AddCustomTag(createdItem);
+
+        SelectedTags.Add(createdItem);
+
+        RemoveUnselectedCustomTags();
+
+        await NotifySelectedTagsChangedAsync();
+        await NotifySelectedTagsAddedAsync(createdItem);
+        await RefreshVirtualizedAsync();
+
+        FinishEnterCommit(raw);
+        await RefreshVirtualizedAsync();
+
+        // Highlight and scroll to the new row so the user sees where it landed.
+        SetKeyboardHighlight(createdItem);
+        var createdIndex = GetFilteredItemIndexByKey(_keyboardItemKey);
+        if (createdIndex >= 0)
+            _keyboardIndex = createdIndex;
+
+        SetScrollItemOnNextRender(createdItem);
+        await InvokeAsync(StateHasChanged);
+
+        await FocusInlineInputAsync();
+    }
+
+    private async Task ScrollItemIntoViewNowAsync(TItem item)
+    {
+        var itemKey = GetUniqueKey(item);
+        var itemText = GetText(item);
+
+        for (var attempt = 0; attempt < 20; attempt++)
+        {
+            var itemIndex = GetFilteredItemIndexByKey(itemKey);
+            if (itemIndex < 0 && !string.IsNullOrEmpty(itemText))
+                itemIndex = GetFilteredItemIndexByText(itemText);
+
+            if (itemIndex >= 0)
+            {
+                var scrolledIntoView = await JS.InvokeAsync<bool>(
+                    "BlazorVirtualTagBox.scrollDropdownToItem",
+                    _hostRef,
+                    _dropdownRef,
+                    itemText,
+                    itemKey,
+                    itemIndex,
+                    RowHeight);
+
+                if (scrolledIntoView)
+                    return;
+            }
+
+            await Task.Delay(16);
+            await RefreshVirtualizedAsync();
+        }
+
+        SetScrollItemOnNextRender(item);
+    }
+
+    private static bool CanInstantiateItem()
+        => typeof(TItem).IsValueType || typeof(TItem).GetConstructor(Type.EmptyTypes) is not null;
+
+    private static bool TryCreateEmptyItem(out TItem item)
+    {
+        if (typeof(TItem).IsValueType)
+        {
+            item = Activator.CreateInstance<TItem>();
+            return true;
+        }
+
+        if (typeof(TItem).GetConstructor(Type.EmptyTypes) is not null)
+        {
+            item = (TItem)Activator.CreateInstance(typeof(TItem))!;
+            return true;
+        }
+
+        item = default!;
+        return false;
+    }
+
+    private void AddCustomTag(TItem item)
+    {
+        var key = GetUniqueKey(item);
+
+        if (GetAllTags().Any(existing => Equals(GetUniqueKey(existing), key)))
+            return;
+
+        _addedTags.Add(item);
+        EnqueueScrollToBottom(75);
+    }
+
+    private bool IsSectionDividerRow(TItem item)
+        => _hasSectionDividerKey && Equals(_sectionDividerKey, GetUniqueKey(item));
+
+    private bool IsKeyboardHighlightedRow(TItem item)
+        => _keyboardItemKey is not null && Equals(_keyboardItemKey, GetUniqueKey(item));
+
+    private string GetNormalizedExistingLabel()
+        => string.IsNullOrWhiteSpace(ExistingLabel) ? Lbl.Existing : ExistingLabel.Trim();
+
+    private string GetNormalizedNewLabel()
+        => string.IsNullOrWhiteSpace(NewLabel) ? Lbl.New : NewLabel.Trim();
+
+    private string GetSectionDividerCssClass(TItem item)
+    {
+        if (!IsSectionDividerRow(item) || NewItemsDividerPosition == NewItemsDividerPosition.None)
+            return string.Empty;
+
+        return NewItemsDividerPosition == NewItemsDividerPosition.Top
+            ? "vtb-row-added-divider vtb-row-added-divider-top"
+            : "vtb-row-added-divider vtb-row-added-divider-bottom";
+    }
+
+    private string GetSectionDividerText(TItem item)
+    {
+        if (!IsSectionDividerRow(item) || NewItemsDividerPosition == NewItemsDividerPosition.None)
+            return string.Empty;
+
+        var existing = GetNormalizedExistingLabel();
+        var created = GetNormalizedNewLabel();
+
+        return NewItemsDividerPosition == NewItemsDividerPosition.Top
+            ? $"↑ {created}   ↓ {existing}"
+            : $"↑ {existing}   ↓ {created}";
+    }
+
+    // An item counts as "new" when it is not part of the source Tags.
+    private bool IsAddedTag(TItem item)
+    {
+        var key = GetUniqueKey(item);
+        return !Tags.Any(existing => Equals(GetUniqueKey(existing), key));
+    }
+
+    private bool ShouldShowNewTagBadge()
+        => ShowNewTagBadge;
+
+    // Finds the row that carries the divider: the first row where the list switches between source and user-added items.
+    private void UpdateSectionDividerKey(IReadOnlyList<TItem> filteredItems)
+    {
+        _hasSectionDividerKey = false;
+        _sectionDividerKey = null;
+
+        if (NewItemsDividerPosition == NewItemsDividerPosition.None || filteredItems.Count == 0)
+            return;
+
+        var baseKeys = Tags.Select(GetUniqueKey).ToHashSet();
+
+        if (NewItemsDividerPosition == NewItemsDividerPosition.Top)
+        {
+            // Top: the divider goes on the first source item that follows the added ones.
+            var sawAddedTag = false;
+
+            foreach (var item in filteredItems)
+            {
+                var key = GetUniqueKey(item);
+
+                if (!baseKeys.Contains(key))
+                {
+                    sawAddedTag = true;
+                    continue;
+                }
+
+                if (!sawAddedTag)
+                    return;
+
+                _hasSectionDividerKey = true;
+                _sectionDividerKey = key;
+                return;
+            }
+
+            return;
+        }
+
+        // Bottom: the divider goes on the first added item that follows the source ones.
+        var sawBaseTag = false;
+
+        foreach (var item in filteredItems)
+        {
+            var key = GetUniqueKey(item);
+
+            if (baseKeys.Contains(key))
+            {
+                sawBaseTag = true;
+                continue;
+            }
+
+            if (!sawBaseTag)
+                return;
+
+            _hasSectionDividerKey = true;
+            _sectionDividerKey = key;
+            return;
+        }
+    }
+
+    // User-created items only stay in the list while they are selected.
+    private void RemoveUnselectedCustomTags()
+    {
+        var selectedKeys = SelectedTags.Select(GetUniqueKey).ToHashSet();
+        _addedTags.RemoveAll(existing => !selectedKeys.Contains(GetUniqueKey(existing)));
+    }
+
+    private async Task FocusInlineInputAsync()
+    {
+        if (Disabled)
+            return;
+
+        CancelChipEdit();
+
+        await _searchRef.FocusAsync();
+    }
+
+    // Wraps every search-term match in a highlight span. Overlapping matches are merged and all text is HTML-encoded.
+    private MarkupString RenderHighlighted(string text)
+    {
+        if (string.IsNullOrWhiteSpace(_searchFilter))
+            return new MarkupString(HtmlEncode(text));
+
+        var terms = _searchFilter
+            .Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .OrderByDescending(t => t.Length)
+            .ToArray();
+
+        if (terms.Length == 0)
+            return new MarkupString(HtmlEncode(text));
+
+        var matches = new List<(int Start, int End)>();
+
+        foreach (var term in terms)
+        {
+            var idx = 0;
+            while ((idx = text.IndexOf(term, idx, StringComparison.OrdinalIgnoreCase)) >= 0)
+            {
+                matches.Add((idx, idx + term.Length));
+                idx += term.Length;
+            }
+        }
+
+        if (matches.Count == 0)
+            return new MarkupString(HtmlEncode(text));
+
+        // Sort, then merge overlapping ranges so highlight spans never nest.
+        matches.Sort((a, b) => a.Start.CompareTo(b.Start));
+
+        var merged = new List<(int Start, int End)>();
+        foreach (var m in matches)
+        {
+            if (merged.Count == 0)
+            {
+                merged.Add(m);
+                continue;
+            }
+
+            var last = merged[^1];
+            if (m.Start <= last.End)
+                merged[^1] = (last.Start, Math.Max(last.End, m.End));
+            else
+                merged.Add(m);
+        }
+
+        var sb = new System.Text.StringBuilder(text.Length + 32);
+        var pos = 0;
+
+        foreach (var (start, end) in merged)
+        {
+            if (start > pos)
+                sb.Append(HtmlEncode(text.Substring(pos, start - pos)));
+
+            sb.Append("<span class=\"vtb-highlight\">");
+            sb.Append(HtmlEncode(text.Substring(start, end - start)));
+            sb.Append("</span>");
+
+            pos = end;
+        }
+
+        if (pos < text.Length)
+            sb.Append(HtmlEncode(text.Substring(pos)));
+
+        return new MarkupString(sb.ToString());
+    }
+
+    private static string HtmlEncode(string value)
+        => System.Net.WebUtility.HtmlEncode(value);
+
+    public async ValueTask DisposeAsync()
+    {
+        DetachEditContext();
+        CancelSearchDebounce();
+        _enterCommitSemaphore.Dispose();
+
+        try
+        {
+            await DisposeOutsideClickAsync();
+        }
+        catch (Exception ex) when (ex is JSDisconnectedException or InvalidOperationException or JSException)
+        {
+        }
+
+        _dotNetRef?.Dispose();
+        _dotNetRef = null;
+    }
+
+    // Updates the search text; the filter is applied immediately or after the SearchDelay debounce.
+    private void SetSearch(string value, bool immediate, bool syncDom = true)
+    {
+        if (string.Equals(_search, value, StringComparison.Ordinal))
+            return;
+
+        _search = value;
+
+        if (syncDom && value.Length == 0)
+            _ = ClearInlineInputDomAsync();
+
+        _keyboardIndex = 0;
+        _keyboardItemKey = null;
+        _keyboardChipKey = null;
+        _keyboardTag = null;
+
+        // Apply right away, otherwise wait for the debounce delay.
+        if (immediate || SearchDelay <= 0)
+        {
+            CancelSearchDebounce();
+            _searchFilter = value;
+            _ = NotifySearchChangedAsync(value);
+            _ = RefreshVirtualizedAsync();
+            return;
+        }
+
+        ScheduleSearchDebounce();
+    }
+
+    private void ScheduleSearchDebounce()
+    {
+        CancelSearchDebounce();
+
+        var cts = new CancellationTokenSource();
+        _searchDebounceCts = cts;
+
+        _ = ApplyDebouncedSearchAsync(cts);
+    }
+
+    private async Task ApplyDebouncedSearchAsync(CancellationTokenSource cts)
+    {
+        try
+        {
+            await Task.Delay(SearchDelay, cts.Token);
+
+            // A newer keystroke may have cancelled this run while it was waiting.
+            if (cts.IsCancellationRequested)
+                return;
+
+            _searchFilter = _search;
+            await NotifySearchChangedAsync(_searchFilter);
+            await RefreshVirtualizedAsync();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            // Only clear the field if a newer debounce hasn't replaced this one.
+            if (ReferenceEquals(_searchDebounceCts, cts))
+                _searchDebounceCts = null;
+
+            cts.Dispose();
+        }
+    }
+
+    private void CancelSearchDebounce()
+    {
+        if (_searchDebounceCts is null)
+            return;
+
+        _searchDebounceCts.Cancel();
+        _searchDebounceCts.Dispose();
+        _searchDebounceCts = null;
+    }
+
+    private void InterruptPendingSearchDebounce()
+    {
+        CancelSearchDebounce();
+        _searchFilter = _search;
+    }
+
+    private async Task RefreshVirtualizedAsync()
+    {
+        if (_virtualize != null)
+            await _virtualize.RefreshDataAsync();
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task OnDropdownScrollAsync()
+    {
+        if (Disabled)
+            return;
+
+        if (AllowMultiple)
+            await JS.InvokeVoidAsync("BlazorVirtualTagBox.autosizeCountInputsUnder", _hostRef);
+
+        _keyboardTag = await JS.InvokeAsync<string?>("BlazorVirtualTagBox.getHighlightedItemUnder", _hostRef);
+    }
+
+    private void OnRowFocus(TItem item)
+    {
+        // leaving a row exits "editing count" mode
+        if (!EqualityComparer<TItem?>.Default.Equals(_focusedRowItem, item))
+            _isEditingCount = false;
+
+        _focusedRowItem = item;
+        SetKeyboardHighlight(item);
+
+        var index = GetFilteredItemIndexByKey(_keyboardItemKey);
+        if (index >= 0)
+            _keyboardIndex = index;
+    }
+
+    private static bool IsDigitKey(KeyboardEventArgs e)
+        => e.Key is { Length: 1 }
+           && char.IsDigit(e.Key[0])
+           && !e.CtrlKey
+           && !e.AltKey
+           && !e.MetaKey;
+
+    private async Task FocusRowAsync(TItem item)
+        => await JS.InvokeVoidAsync("BlazorVirtualTagBox.focusRowForItem", _hostRef, GetText(item));
+
+    private async Task OnRowMouseDownAsync(TItem item)
+    {
+        if (Disabled || ReadOnly)
+            return;
+
+        // For multi-select we want typing to go into the count box, not into the row.
+        if (AllowMultiple)
+            return;
+
+        await FocusRowAsync(item);
+    }
+}
